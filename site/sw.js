@@ -1,5 +1,5 @@
 /* Offline support. Bump VERSION whenever you publish changes. */
-const VERSION = "kr-v1";
+const VERSION = "kr-v2";
 const SHELL = ["./", "index.html", "styles.css", "privacy.html", "manifest.webmanifest",
   "js/main.js", "js/content.js", "js/backend.js", "js/firebase-config.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/favicon.svg"];
