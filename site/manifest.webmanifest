@@ -1,0 +1,20 @@
+{
+  "name": "مكافآت الأبطال · Kids Rewards",
+  "short_name": "مكافآت الأبطال",
+  "description": "Daily missions, levels and rewards that help children aged 3 to 12 build good habits and morals. Arabic and English.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#E9F5F1",
+  "theme_color": "#FFC233",
+  "lang": "ar",
+  "dir": "rtl",
+  "categories": ["education", "kids", "lifestyle"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

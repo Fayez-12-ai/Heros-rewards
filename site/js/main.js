@@ -1,0 +1,426 @@
+import { T, RANKS, CATALOG, AVATARS, ICONS, CATS, CATCOLOR, BONUS, defaults } from "./content.js";
+import * as B from "./backend.js";
+
+/* ---------- helpers ---------- */
+const LANG_KEY = "kr-lang", DEMO_KEY = "kr-demo", DEMO_ON = "kr-demo-on";
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const pad = n => String(n).padStart(2, "0");
+const dkey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => dkey(new Date());
+const weekKey = () => { const d = new Date(); d.setDate(d.getDate() - d.getDay()); return "w" + dkey(d); };
+const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return dkey(d); };
+
+/* ---------- state ---------- */
+let state = defaults();
+state.lang = ls.get(LANG_KEY) === "en" ? "en" : "ar";
+const ui = { phase: "boot", view: "kid", kid: null, modal: null, authTab: "in", msg: null, busy: false, note: "", fails: 0, lockUntil: 0 };
+let user = null, unsub = null, deferred = false, installEvt = null, serverOk = false;
+const t = k => T[state.lang][k];
+
+function normalize(d) {
+  const s = Object.assign(defaults(), d || {});
+  for (const k of ["kids", "log", "custom", "hidden", "redeem", "rewards"]) if (!Array.isArray(s[k])) s[k] = [];
+  if (s.lang !== "en") s.lang = "ar";
+  if (typeof s.pinHash !== "string") s.pinHash = "";
+  return s;
+}
+function save() {
+  const cut = daysAgo(45);
+  state.log = state.log.filter(e => e.s === "p" || e.day >= cut);
+  state.redeem = state.redeem.filter(r => !r.given || r.day >= cut);
+  ls.set(LANG_KEY, state.lang);
+  if (!user) return;
+  if (user.demo) { ls.set(DEMO_KEY, JSON.stringify(state)); return; }
+  B.saveFamily(user.uid, JSON.parse(JSON.stringify(state))).catch(e => {
+    ui.note = e && e.code === "permission-denied" ? "denied" : "offline"; render();
+  });
+}
+
+/* ---------- sessions ---------- */
+function startFamily() {
+  ui.phase = "loading"; ui.view = "kid"; ui.modal = null; ui.kid = null; render();
+  if (user.demo) {
+    let saved = null; try { saved = JSON.parse(ls.get(DEMO_KEY)); } catch (e) {}
+    const lang = state.lang; state = normalize(saved || { lang }); state.lang = lang;
+    ui.phase = "app"; render(); return;
+  }
+  unsub = B.watchFamily(user.uid, (data, meta) => {
+    if (meta.hasPendingWrites) return;
+    if (!data) {
+      if (meta.fromCache) return;                 // wait for the server before deciding the family is new
+      if (ui.phase !== "app") { const lang = state.lang; state = defaults(); state.lang = lang; ui.phase = "app"; save(); render(); }
+      return;
+    }
+    const inc = normalize(data);
+    if (ui.phase === "app" && JSON.stringify(inc) === JSON.stringify(state)) return;
+    state = inc; ls.set(LANG_KEY, state.lang);
+    if (ui.phase !== "app") { ui.phase = "app"; render(); } else safeRender();
+  }, err => { ui.note = err && err.code === "permission-denied" ? "denied" : "offline"; ui.phase = "app"; render(); });
+}
+function stopFamily() {
+  if (unsub) { unsub(); unsub = null; }
+  const lang = state.lang; state = defaults(); state.lang = lang;
+  Object.assign(ui, { view: "kid", kid: null, modal: null, note: "", fails: 0, lockUntil: 0, authTab: "in" });
+}
+function enterDemo() { ls.set(DEMO_ON, "1"); user = { uid: "demo", demo: true }; startFamily(); }
+async function leave() {
+  if (user && user.demo) { ls.del(DEMO_ON); stopFamily(); user = null; ui.phase = "auth"; ui.msg = null; render(); return; }
+  stopFamily(); user = null; ui.phase = "auth"; ui.msg = null; render();
+  try { await B.signOut(); } catch (e) {}
+}
+
+/* ---------- game rules ---------- */
+const needFor = l => 40 + 6 * (l - 1);
+function levelInfo(xp) { let l = 1, rem = xp; while (l < 100) { const n = needFor(l); if (rem < n) return { l, rem, need: n }; rem -= n; l++; } return { l: 100, rem: 0, need: 0 }; }
+const rankOf = l => { let r = RANKS[0]; for (const x of RANKS) if (l >= x[0]) r = x; return state.lang === "en" ? r[1] : r[2]; };
+const rankAt = l => { const r = RANKS.find(x => x[0] === l); return r ? (state.lang === "en" ? r[1] : r[2]) : ""; };
+const kidById = id => state.kids.find(k => k.id === id);
+const curKid = () => kidById(ui.kid) || state.kids[0];
+function tasksFor(kid, all) {
+  const cat = CATALOG.filter(c => kid.age >= c.lo && kid.age <= c.hi && (all || !state.hidden.includes(c.id)));
+  return cat.concat(state.custom.filter(c => c.kid === "all" || c.kid === kid.id));
+}
+const findTask = id => CATALOG.find(c => c.id === id) || state.custom.find(c => c.id === id);
+const taskName = x => x.title || x[state.lang];
+const period = task => task.type === "side" ? weekKey() : today();
+const entry = (kid, task) => state.log.find(e => e.k === kid.id && e.t === task.id && e.d === period(task));
+function award(kid, pts) {
+  const before = levelInfo(kid.xp).l; kid.xp += pts; kid.stars += pts;
+  const after = levelInfo(kid.xp).l; if (after > before) kid.stars += 10 * (after - before);
+}
+function streak(kid) {
+  const days = new Set(state.log.filter(e => e.k === kid.id && e.s === "a").map(e => e.day));
+  let n = 0, i = days.has(today()) ? 0 : 1; while (days.has(daysAgo(i))) { n++; i++; } return n;
+}
+async function hashPin(pin) {
+  const data = new TextEncoder().encode(`kids-rewards:${user.uid}:${pin}`);
+  const h = await crypto.subtle.digest("SHA-256", data);
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+const errText = e => { const m = t("err"); return m[e && e.code] || m.generic; };
+
+/* ---------- views ---------- */
+function header() {
+  const inApp = ui.phase === "app" && state.pinHash && state.kids.length;
+  const install = installEvt ? `<button class="btn small" data-act="install">${t("install")}</button>` : "";
+  return `<header class="top"><div class="brand"><i aria-hidden="true">★</i>${t("brand")}</div>
+  ${install}<button class="btn small" data-act="lang" lang="${state.lang === "ar" ? "en" : "ar"}">${t("langBtn")}</button>
+  ${inApp ? (ui.view === "parent" ? `<button class="btn small sun" data-act="kids">${t("backKids")}</button>` : `<button class="btn small" data-act="gate">🔒 ${t("parents")}</button>`) : ""}
+  </header>
+  ${user && user.demo && ui.phase === "app" ? `<p class="note">${t("demoBadge")}</p>` : ""}
+  ${ui.note ? `<p class="note err" role="alert">${t(ui.note)}</p>` : ""}`;
+}
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !(window.navigator.standalone);
+function authView() {
+  const tab = ui.authTab, cfg = B.configured && serverOk, dis = ui.busy ? "disabled" : "";
+  const msg = ui.msg ? `<p class="note ${ui.msg.ok ? "ok" : "err"}" role="alert">${esc(ui.msg.text)}</p>` : "";
+  let form = "";
+  if (!cfg) form = `<p class="note">${t(B.configured ? "connectFail" : "setupNeeded")}</p>`;
+  else if (tab === "reset") form = `<h2>${t("resetTitle")}</h2><p class="muted">${t("resetSub")}</p>${msg}
+    <form class="stack" data-form="reset"><label>${t("email")}<input name="email" type="email" required autocomplete="email" dir="ltr"></label>
+    <button class="btn sun" type="submit" ${dis}>${t("sendLink")}</button></form>
+    <p><button class="btn ghost" data-act="tab" data-id="in">${t("backSignIn")}</button></p>`;
+  else form = `<div class="tabs" role="tablist">
+      <button role="tab" aria-selected="${tab === "in"}" data-act="tab" data-id="in">${t("signIn")}</button>
+      <button role="tab" aria-selected="${tab === "up"}" data-act="tab" data-id="up">${t("signUp")}</button></div>${msg}
+    <form class="stack" data-form="${tab === "in" ? "signIn" : "signUp"}">
+      ${tab === "up" ? `<label>${t("parentName")}<input name="name" maxlength="40" autocomplete="name"></label>` : ""}
+      <label>${t("email")}<input name="email" type="email" required autocomplete="email" dir="ltr"></label>
+      <label>${t("password")}<input name="password" type="password" required minlength="${tab === "up" ? 8 : 1}" autocomplete="${tab === "up" ? "new-password" : "current-password"}" dir="ltr">
+        ${tab === "up" ? `<small class="muted">${t("pwHint")}</small>` : ""}</label>
+      ${tab === "up" ? `<label>${t("password2")}<input name="password2" type="password" required minlength="8" autocomplete="new-password" dir="ltr"></label>` : ""}
+      <button class="btn sun" type="submit" ${dis}>${t(tab === "in" ? "signIn" : "signUp")}</button>
+    </form>
+    ${tab === "in" ? `<p><button class="btn ghost" data-act="tab" data-id="reset">${t("forgot")}</button></p>` : ""}
+    <div class="divider"><span>${t("or")}</span></div>
+    <button class="btn wide" data-act="google" ${dis}><span class="g">G</span> ${t("google")}</button>`;
+  return `<section class="card landing"><div class="logo" aria-hidden="true">★</div>
+    <h1>${t("brand")}</h1><p class="lead">${t("tagline")}</p>
+    <ul class="feats">${t("features").map(f => `<li>${f}</li>`).join("")}</ul></section>
+  <section class="card">${form}</section>
+  <section class="card demo"><h2>${t("demo")}</h2><p class="muted">${t("demoSub")}</p><button class="btn grape" data-act="demo">${t("demo")}</button></section>
+  ${isIOS() ? `<p class="muted center">${t("iosInstall")}</p>` : ""}
+  <footer class="foot"><a href="privacy.html">${t("privacy")}</a></footer>`;
+}
+function pinForm(kind) {
+  return `<form class="stack" data-form="${kind}">
+    <label>${t("pinNew")}<input name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" class="pin" dir="ltr"></label>
+    <label>${t("pinConfirm")}<input name="pin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" class="pin" dir="ltr"></label>
+    ${ui.msg ? `<p class="note err" role="alert">${esc(ui.msg.text)}</p>` : ""}
+    <button class="btn sun" type="submit">${t("confirm")}</button></form>`;
+}
+function kidChips() {
+  const cur = curKid();
+  return `<nav class="kids">${state.kids.map(k => `<button class="chip" data-act="pick" data-id="${k.id}" aria-pressed="${k.id === cur.id}"><span>${k.avatar}</span>${esc(k.name)}</button>`).join("")}</nav>`;
+}
+function kidForm() {
+  return `<form class="form" data-form="kid">
+   <label>${t("name")}<input name="name" required maxlength="20" autocomplete="off"></label>
+   <label>${t("age")}<input name="age" type="number" min="3" max="12" required inputmode="numeric"></label>
+   <div class="pick" role="radiogroup" aria-label="${t("avatar")}">${AVATARS.map((a, i) => `<label><input type="radio" name="avatar" value="${a}" ${i === 0 ? "checked" : ""}><span>${a}</span></label>`).join("")}</div>
+   <button class="btn sun" type="submit">${t("addChild")}</button></form>`;
+}
+function onboarding() {
+  if (!state.pinHash) return `<section class="card"><h1 class="h-xl">${t("pinSetTitle")}</h1><p>${t("pinSetSub")}</p>${pinForm("pinSet")}</section>`;
+  return `<section class="card"><h1 class="h-xl">${t("welcome")}</h1><p>${t("welcomeSub")}</p>${kidForm()}</section>`;
+}
+function trail(kid, L) {
+  const from = Math.max(1, L - 2), to = Math.min(100, L + 8); let h = "";
+  for (let i = from; i <= to; i++) {
+    const mile = i % 10 === 0, cls = ["stop", i < L ? "done" : i === L ? "now" : "", mile ? "mile" : ""].join(" ");
+    h += `<li class="${cls}"><span class="dot">${i === L ? kid.avatar : i}</span><b>${i === L ? `${t("lvlShort")} ${i}` : mile ? rankAt(i) : ""}</b></li>`;
+  }
+  if (to < 100) h += `<li class="gap" aria-hidden="true">···</li><li class="stop mile"><span class="dot">100</span><b>${t("crown")}</b></li>`;
+  return `<section class="card"><h2>${t("trail")}</h2><div class="trail"><ol>${h}</ol></div></section>`;
+}
+function taskRow(kid, x) {
+  const e = entry(kid, x), st = e ? e.s : "";
+  const act = st === "a" ? `<span class="state">✓ ${t("approved")}</span>`
+    : st === "p" ? `<span class="state">⏳ ${t("waiting")}</span><button class="btn ghost small" data-act="unclaim" data-id="${e.id}">${t("undo")}</button>`
+    : `<button class="btn ${x.type === "side" ? "grape" : "sun"}" data-act="claim" data-id="${x.id}">${t("done")}</button>`;
+  return `<li class="task ${st === "a" ? "ok" : st === "p" ? "wait" : ""}"><span class="ico">${x.icon}</span>
+   <div><h3>${esc(taskName(x))}</h3><div class="meta"><span class="pill c-${x.cat}">${t(x.cat)}</span><span class="pts">+${x.pts} ★</span></div></div>
+   <div class="act">${act}</div></li>`;
+}
+function kidView() {
+  const kid = curKid(), li = levelInfo(kid.xp), all = tasksFor(kid), main = all.filter(x => x.type === "main"), side = all.filter(x => x.type === "side");
+  const doneN = main.filter(x => { const e = entry(kid, x); return e && e.s === "a"; }).length, pct = li.need ? Math.round(li.rem / li.need * 100) : 100;
+  return `${kidChips()}
+  <section class="card hero"><div class="avatar">${kid.avatar}</div>
+   <div class="hero-top"><div><h1>${esc(kid.name)}</h1><div class="rank">${rankOf(li.l)}</div></div>
+    <div class="lvl"><small>${t("level")}</small>${li.l}</div></div>
+   <div class="bar"><div class="track"><div class="fill" style="width:${pct}%"></div></div><p>${li.need ? t("toNext")(li.rem, li.need) : t("top")}</p></div>
+   <div class="stats"><span class="stat">★ ${kid.stars} ${t("stars")}</span><span class="stat">🔥 ${streak(kid)} ${t("streak")}</span></div>
+  </section>
+  ${trail(kid, li.l)}
+  <section class="card"><h2>${t("today")} <small>${t("todaySub")(doneN, main.length)}</small></h2><ul class="tasks">${main.map(x => taskRow(kid, x)).join("")}</ul></section>
+  <section class="card side"><h2>${t("side")} <small>${t("sideSub")}</small></h2><ul class="tasks">${side.map(x => taskRow(kid, x)).join("")}</ul></section>
+  <section class="card"><h2>${t("shop")} <small>${t("shopSub")}</small></h2><div class="shop">${state.rewards.map(r => {
+    const short = r.cost - kid.stars;
+    return `<div class="prize"><span class="ico">${r.icon || "🎁"}</span><h3>${esc(taskName(r))}</h3><span class="pts">★ ${r.cost}</span>
+    ${short > 0 ? `<span class="muted">${t("need")(short)}</span>` : `<button class="btn leaf small" data-act="buy" data-id="${r.id}">${t("get")}</button>`}</div>`;
+  }).join("")}</div></section>`;
+}
+function logName(e) { if (e.t.startsWith("bonus:")) return `${t("bonusLog")}: ${t(e.t.slice(6))}`; const x = findTask(e.t); return x ? taskName(x) : "—"; }
+function parentView() {
+  const kid = curKid(), pend = state.log.filter(e => e.s === "p" && kidById(e.k)), due = state.redeem.filter(r => !r.given && kidById(r.k));
+  const since = daysAgo(6), opt = (arr, f) => arr.map(f).join("");
+  return `
+  <section class="card"><h2>${t("approvals")}</h2>
+   ${pend.length ? pend.map(e => { const k = kidById(e.k); return `<div class="row"><span class="big-ico">${k.avatar}</span><div class="grow"><strong>${esc(k.name)}</strong><br>${esc(logName(e))} <span class="pts">+${e.p} ★</span></div>
+    <button class="btn leaf small" data-act="approve" data-id="${e.id}">${t("approve")}</button><button class="btn small" data-act="reject" data-id="${e.id}">${t("reject")}</button></div>`; }).join("")
+    + (pend.length > 1 ? `<p><button class="btn sun" data-act="approveAll">${t("approveAll")}</button></p>` : "") : `<p class="muted">${t("noApprovals")}</p>`}
+  </section>
+  ${due.length ? `<section class="card"><h2>${t("deliver")}</h2>${due.map(r => { const k = kidById(r.k); return `<div class="row"><span class="big-ico">${k.avatar}</span><div class="grow"><strong>${esc(k.name)}</strong><br>${esc(r.title)}</div><button class="btn small leaf" data-act="given" data-id="${r.id}">${t("given")}</button></div>`; }).join("")}</section>` : ""}
+  <section class="card"><h2>${t("bonus")} <small>${t("bonusSub")}</small></h2>${kidChips()}
+   <div class="row">${BONUS.map(b => `<button class="btn small" data-act="bonus" data-id="${b}">${t(b)} +10 ★</button>`).join("")}</div></section>
+  <section class="card"><h2>${t("week")} <small>${t("weekSub")}</small></h2>
+   ${state.kids.map(k => { const sums = {}; CATS.forEach(c => sums[c] = 0); state.log.forEach(e => { if (e.k === k.id && e.s === "a" && e.day >= since && sums[e.c] !== undefined) sums[e.c] += e.p; });
+    const max = Math.max(50, ...Object.values(sums));
+    return `<div class="row block"><strong>${k.avatar} ${esc(k.name)}</strong>${CATS.map(c => `<div class="meter"><span>${t(c)}</span><div><i style="width:${sums[c] / max * 100}%;background:${CATCOLOR[c]}"></i></div><span>${sums[c]}</span></div>`).join("")}</div>`; }).join("")}
+  </section>
+  <section class="card"><h2>${t("children")}</h2>
+   ${state.kids.map(k => `<div class="row"><span class="big-ico">${k.avatar}</span><div class="grow"><strong>${esc(k.name)}</strong> · ${k.age} ${t("years")}<br><span class="muted">${t("level")} ${levelInfo(k.xp).l} · ★ ${k.stars}</span></div><button class="btn small" data-act="delKid" data-id="${k.id}">${t("remove")}</button></div>`).join("")}
+   <details><summary>${t("addChild")}</summary>${kidForm()}</details></section>
+  <section class="card"><h2>${t("tasksFor")(esc(kid.name))} <small>${t("tasksSub")}</small></h2>
+   ${tasksFor(kid, true).map(x => { const custom = !!x.title, off = state.hidden.includes(x.id);
+    return `<div class="row"><span>${x.icon}</span><div class="grow">${esc(taskName(x))} <span class="muted">· ${t(x.type === "side" ? "sideT" : "main")} · +${x.pts}</span></div>
+    ${custom ? `<button class="btn small" data-act="delTask" data-id="${x.id}">${t("del")}</button>` : `<button class="btn small ${off ? "" : "sun"}" data-act="toggleTask" data-id="${x.id}" aria-pressed="${!off}">${t(off ? "off" : "on")}</button>`}</div>`; }).join("")}
+   <details><summary>${t("newTask")}</summary><form class="form" data-form="task">
+    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off"></label>
+    <label>${t("icon")}<select name="icon">${opt(ICONS, i => `<option>${i}</option>`)}</select></label>
+    <label>${t("category")}<select name="cat">${opt(CATS, c => `<option value="${c}">${t(c)}</option>`)}</select></label>
+    <label>${t("points")}<select name="pts">${opt([5, 10, 15, 20, 25, 30, 40, 50], p => `<option ${p === 10 ? "selected" : ""}>${p}</option>`)}</select></label>
+    <label>${t("type")}<select name="type"><option value="main">${t("main")}</option><option value="side">${t("sideT")}</option></select></label>
+    <label>${t("forWho")}<select name="kid"><option value="all">${t("everyone")}</option>${opt(state.kids, k => `<option value="${k.id}">${esc(k.name)}</option>`)}</select></label>
+    <button class="btn sun" type="submit">${t("add")}</button></form></details></section>
+  <section class="card"><h2>${t("rewards")}</h2>
+   ${state.rewards.map(r => `<div class="row"><span>${r.icon || "🎁"}</span><div class="grow">${esc(taskName(r))} <span class="muted">· ★ ${r.cost}</span></div><button class="btn small" data-act="delReward" data-id="${r.id}">${t("del")}</button></div>`).join("")}
+   <details><summary>${t("newReward")}</summary><form class="form" data-form="reward">
+    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off"></label>
+    <label>${t("cost")}<input name="cost" type="number" min="10" max="5000" step="10" value="100" required></label>
+    <button class="btn sun" type="submit">${t("add")}</button></form></details></section>
+  <section class="card"><h2>${t("tips")}</h2><ul class="tips">${t("tipList").map(x => `<li>${x}</li>`).join("")}</ul></section>
+  <section class="card"><h2>${t("account")}</h2>
+   <p>${user.demo ? t("demoBadge") : `${t("signedInAs")} <bdi dir="ltr">${esc(user.email || user.displayName || "")}</bdi>`}</p>
+   <div class="row"><button class="btn small" data-act="changePin">${t("changePin")}</button>
+    <button class="btn small" data-act="signOut">${t(user.demo ? "leaveDemo" : "signOut")}</button>
+    <button class="btn small danger" data-act="delAcc">${t("deleteAcc")}</button></div>
+   <p><a href="privacy.html">${t("privacy")}</a></p></section>`;
+}
+function modalHTML() {
+  let m = ui.modal;
+  if (!m && ui.phase === "app" && ui.view === "kid" && state.kids.length) { const k = curKid(), l = levelInfo(k.xp).l; if (l > (k.seen || 1)) m = { type: "up", level: l }; }
+  if (!m) return "";
+  const err = ui.msg && !ui.msg.ok ? `<p class="note err" role="alert">${esc(ui.msg.text)}</p>` : "";
+  const pwOrGoogle = act => B.googleOnly(user)
+    ? `<button class="btn sun" data-act="${act}">${t("confirmGoogle")}</button>`
+    : `<form class="stack" data-form="${act}"><input name="password" type="password" required autocomplete="current-password" aria-label="${t("password")}" placeholder="${t("password")}" dir="ltr"><button class="btn sun" type="submit" ${ui.busy ? "disabled" : ""}>${t("confirm")}</button></form>`;
+  let body = "";
+  if (m.type === "gate") {
+    const wait = Math.ceil((ui.lockUntil - Date.now()) / 1000);
+    body = `<h2>🔒 ${t("pinEnter")}</h2><form class="stack" data-form="gate">
+      <input id="gate-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" class="pin" aria-label="${t("pinEnter")}" dir="ltr" ${wait > 0 ? "disabled" : ""}>
+      ${wait > 0 ? `<p class="note err">${t("pinLocked")(wait)}</p>` : err}
+      <div class="two"><button class="btn sun" type="submit" ${wait > 0 ? "disabled" : ""}>${t("enter")}</button><button class="btn" type="button" data-act="close">${t("cancel")}</button></div></form>
+      <button class="btn ghost small" data-act="pinForgot">${t("pinForgot")}</button>`;
+  }
+  if (m.type === "pinForgot") body = `<h2>${t("pinForgot")}</h2><p>${t(B.googleOnly(user) ? "pinForgotGoogle" : "pinForgotSub")}</p>${err}${pwOrGoogle("reauthPin")}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
+  if (m.type === "pinSet") body = `<h2>${t("pinSetTitle")}</h2>${pinForm("pinChange")}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
+  if (m.type === "delAcc") body = user.demo
+    ? `<h2>${t("deleteAcc")}</h2><p>${t("deleteDemoAsk")}</p><div class="two"><button class="btn danger" data-act="delDemo">${t("deleteForever")}</button><button class="btn sun" data-act="close">${t("cancel")}</button></div>`
+    : `<h2>${t("deleteAcc")}</h2><p>${t("deleteAsk")}</p>${err}${B.googleOnly(user) ? `<button class="btn danger" data-act="delAccGo">${t("deleteForever")}</button>`
+      : `<form class="stack" data-form="delAccGo"><input name="password" type="password" required autocomplete="current-password" placeholder="${t("password")}" aria-label="${t("password")}" dir="ltr"><button class="btn danger" type="submit" ${ui.busy ? "disabled" : ""}>${t("deleteForever")}</button></form>`}
+      <button class="btn ghost" data-act="close">${t("cancel")}</button>`;
+  if (m.type === "up") body = `<h2>${t("levelUp")}</h2><div class="big">${m.level}</div><p>${rankOf(m.level)}<br>${t("levelUpSub")(m.level)}</p><button class="btn sun" data-act="seen">${t("hooray")}</button>`;
+  if (m.type === "buy") body = `<h2>${m.icon}</h2><p>${esc(t("buyAsk")(m.title, m.cost))}</p><div class="two"><button class="btn leaf" data-act="buyYes">${t("yes")}</button><button class="btn" data-act="close">${t("no")}</button></div>`;
+  if (m.type === "delKid") body = `<p>${esc(t("delAsk")(m.name))}</p><div class="two"><button class="btn danger" data-act="delKidYes">${t("yes")}</button><button class="btn sun" data-act="close">${t("no")}</button></div>`;
+  return `<div class="veil"><div class="dialog" role="dialog" aria-modal="true">${body}</div></div>`;
+}
+function render() {
+  deferred = false;
+  document.documentElement.lang = state.lang; document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
+  document.title = t("brand");
+  let main;
+  if (ui.phase === "boot") main = `<p class="splash">★</p>`;
+  else if (ui.phase === "auth") main = authView();
+  else if (ui.phase === "loading") main = `<p class="splash">★<br><small>${t("loading")}</small></p>`;
+  else if (!state.pinHash || !state.kids.length) { ui.view = "kid"; main = onboarding(); }
+  else main = ui.view === "parent" ? parentView() : kidView();
+  // Keep what the user has typed (and open <details>) when the page redraws.
+  const kept = {}, open = new Set();
+  document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { kept[el.form.dataset.form + "." + el.name] = el.value; });
+  document.querySelectorAll("#app details[open] summary").forEach(s => open.add(s.textContent));
+  $("#app").innerHTML = (ui.phase === "boot" ? "" : header()) + main;
+  document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { const v = kept[el.form.dataset.form + "." + el.name]; if (v !== undefined) el.value = v; });
+  document.querySelectorAll("#app details summary").forEach(s => { if (open.has(s.textContent)) s.parentElement.open = true; });
+  $("#modal").innerHTML = ui.phase === "app" ? modalHTML() : "";
+  const g = $("#gate-pin"); if (g && !g.disabled) g.focus();
+}
+/* Do not wipe a form the parent is typing in when a sync arrives from another device. */
+function safeRender() {
+  const a = document.activeElement;
+  if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) { deferred = true; return; }
+  render();
+}
+document.addEventListener("focusout", () => setTimeout(() => { if (deferred && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || "")) render(); }, 50));
+let toastTimer;
+function toast(msg) { const el = $("#toast"); el.innerHTML = `<div class="toast">${esc(msg)}</div>`; clearTimeout(toastTimer); toastTimer = setTimeout(() => el.innerHTML = "", 2600); }
+async function busy(fn) {
+  ui.busy = true; ui.msg = null; render();
+  try { await fn(); } catch (e) { if (e && e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") ui.msg = { text: errText(e) }; }
+  ui.busy = false; render();
+}
+
+/* ---------- actions ---------- */
+const ACT = {
+  lang() { state.lang = state.lang === "ar" ? "en" : "ar"; ls.set(LANG_KEY, state.lang); if (ui.phase === "app") save(); },
+  tab(id) { ui.authTab = id; ui.msg = null; },
+  demo() { ui.msg = null; enterDemo(); },
+  google() { return busy(() => B.google(state.lang)); },
+  install() { if (installEvt) { installEvt.prompt(); installEvt = null; } },
+  pick(id) { ui.kid = id; },
+  gate() { ui.msg = null; ui.modal = { type: "gate" }; },
+  kids() { ui.view = "kid"; },
+  close() { ui.modal = null; ui.msg = null; },
+  pinForgot() {
+    ui.msg = null;
+    if (user.demo) { ui.modal = { type: "pinSet" }; return; }
+    ui.modal = { type: "pinForgot" };
+  },
+  reauthPin() { return busy(async () => { await B.reauth(); ui.modal = { type: "pinSet" }; }); },
+  changePin() { ui.msg = null; ui.modal = { type: "pinSet" }; },
+  signOut() { return leave(); },
+  delAcc() { ui.msg = null; ui.modal = { type: "delAcc" }; },
+  delDemo() { ls.del(DEMO_KEY); ui.modal = null; return leave(); },
+  delAccGo() { return deleteAll(); },
+  claim(id) { const kid = curKid(), x = findTask(id); if (!x || entry(kid, x)) return; state.log.push({ id: uid(), k: kid.id, t: x.id, d: period(x), day: today(), s: "p", p: x.pts, c: x.cat }); save(); },
+  unclaim(id) { state.log = state.log.filter(e => !(e.id === id && e.s === "p")); save(); },
+  approve(id) { const e = state.log.find(x => x.id === id && x.s === "p"); if (!e) return; const k = kidById(e.k); e.s = "a"; if (k) award(k, e.p); save(); },
+  approveAll() { state.log.filter(e => e.s === "p").forEach(e => { const k = kidById(e.k); if (k) { e.s = "a"; award(k, e.p); } }); save(); },
+  reject(id) { ACT.unclaim(id); },
+  bonus(id) { const k = curKid(); state.log.push({ id: uid(), k: k.id, t: "bonus:" + id, d: today(), day: today(), s: "a", p: 10, c: id === "effort" ? "smart" : id === "helping" ? "social" : "morals" }); award(k, 10); save(); toast(`${k.name} +10 ★`); },
+  seen() { const k = curKid(); k.seen = levelInfo(k.xp).l; ui.modal = null; save(); },
+  buy(id) { const r = state.rewards.find(x => x.id === id); if (r) ui.modal = { type: "buy", id, icon: r.icon || "🎁", title: taskName(r), cost: r.cost }; },
+  buyYes() { const m = ui.modal, k = curKid(); ui.modal = null; if (!m || k.stars < m.cost) return; k.stars -= m.cost; state.redeem.push({ id: uid(), k: k.id, title: m.title, cost: m.cost, day: today(), given: false }); save(); toast(t("bought")); },
+  given(id) { const r = state.redeem.find(x => x.id === id); if (r) { r.given = true; save(); } },
+  delKid(id) { const k = kidById(id); if (k) ui.modal = { type: "delKid", id, name: k.name }; },
+  delKidYes() { const id = ui.modal.id; ui.modal = null; state.kids = state.kids.filter(k => k.id !== id); state.log = state.log.filter(e => e.k !== id); state.redeem = state.redeem.filter(e => e.k !== id); state.custom = state.custom.filter(c => c.kid !== id); if (ui.kid === id) ui.kid = null; save(); },
+  toggleTask(id) { state.hidden = state.hidden.includes(id) ? state.hidden.filter(x => x !== id) : state.hidden.concat(id); save(); },
+  delTask(id) { state.custom = state.custom.filter(c => c.id !== id); state.log = state.log.filter(e => !(e.t === id && e.s === "p")); save(); },
+  delReward(id) { state.rewards = state.rewards.filter(r => r.id !== id); save(); }
+};
+function deleteAll(pw) {
+  return busy(async () => {
+    await B.reauth(pw);
+    if (unsub) { unsub(); unsub = null; }              // stop listening so the deleted doc is not recreated
+    await B.deleteAccount();
+    stopFamily(); user = null; ui.phase = "auth"; ui.modal = null;
+  });
+}
+function checkPins(f) {
+  if (!/^\d{4}$/.test(f.pin || "")) { ui.msg = { text: t("pinFormat") }; return false; }
+  if (f.pin !== f.pin2) { ui.msg = { text: t("pinMismatch") }; return false; }
+  return true;
+}
+const FORM = {
+  async signIn(f) { await busy(() => B.signIn(f.email.trim(), f.password)); },
+  async signUp(f) {
+    if (f.password !== f.password2) { ui.msg = { text: t("pwMismatch") }; return; }
+    await busy(() => B.signUp((f.name || "").trim(), f.email.trim(), f.password, state.lang));
+  },
+  async reset(f) {
+    await busy(async () => { await B.resetPassword(f.email.trim(), state.lang); ui.msg = { ok: true, text: t("resetSent") }; });
+    if (ui.msg && ui.msg.ok) render();
+  },
+  async pinSet(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); save(); toast(t("pinSaved")); },
+  async pinChange(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); ui.modal = null; ui.view = "parent"; ui.fails = 0; save(); toast(t("pinSaved")); },
+  async gate(f) {
+    if (Date.now() < ui.lockUntil) return;
+    if (await hashPin(f.pin || "") === state.pinHash) { ui.modal = null; ui.msg = null; ui.fails = 0; ui.view = "parent"; window.scrollTo(0, 0); return; }
+    ui.fails++; ui.msg = { text: t("pinWrong") };
+    if (ui.fails >= 5) { ui.fails = 0; ui.lockUntil = Date.now() + 60000; setTimeout(render, 60500); }
+  },
+  async reauthPin(f) { await busy(async () => { await B.reauth(f.password); ui.modal = { type: "pinSet" }; }); },
+  async delAccGo(f) { await deleteAll(f.password); },
+  kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const k = { id: uid(), name, age, avatar: f.avatar || AVATARS[0], xp: 0, stars: 0, seen: 1 }; state.kids.push(k); ui.kid = k.id; save(); },
+  task(f) { const title = f.title.trim(); if (!title) return; state.custom.push({ id: "u" + uid(), icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || 10, type: f.type, kid: f.kid }); save(); toast(t("saved")); },
+  reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; state.rewards.push({ id: "u" + uid(), icon: "🎁", title, cost }); state.rewards.sort((a, b) => a.cost - b.cost); save(); toast(t("saved")); }
+};
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;
+  const fn = ACT[b.dataset.act]; if (!fn) return;
+  Promise.resolve(fn(b.dataset.id)).finally(render);
+});
+document.addEventListener("submit", e => {
+  const f = e.target.closest("[data-form]"); if (!f) return; e.preventDefault();
+  const fn = FORM[f.dataset.form]; if (!fn) return;
+  Promise.resolve(fn(Object.fromEntries(new FormData(f)))).finally(() => { if (!ui.msg || ui.msg.ok) f.reset(); render(); });
+});
+window.addEventListener("online", () => { if (ui.note === "offline") { ui.note = ""; render(); } });
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; render(); });
+
+/* ---------- boot ---------- */
+async function boot() {
+  render();
+  if (ls.get(DEMO_ON)) { enterDemo(); }
+  try {
+    serverOk = await Promise.race([B.init(), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 12000))]);
+  } catch (e) { serverOk = false; }
+  if (serverOk) {
+    B.onAuth(u => {
+      if (user && user.demo) return;
+      if (u) { if (user && user.uid === u.uid) return; user = u; ui.msg = null; startFamily(); }
+      else { if (user) stopFamily(); user = null; ui.phase = "auth"; render(); }
+    });
+  } else if (!user) { ui.phase = "auth"; render(); }
+}
+boot();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
