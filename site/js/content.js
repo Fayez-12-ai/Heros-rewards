@@ -22,7 +22,7 @@ en:{brand:"Kids Rewards",langBtn:"العربية",parents:"Parents",backKids:"Ba
  lvlShort:"Lv",bonusLog:"Bonus",crown:"Crown",
  /* landing and accounts */
  tagline:"Grow good habits, one star at a time.",
- features:["Daily missions for ages 3 to 12, in Arabic and English","Levels, streaks and a reward shop children love","A private parents’ area protected by a PIN"],
+ features:["Daily missions for ages 3 to 12, in Arabic and English","Levels, streaks and a reward shop children love","Mini games for numbers, memory, logic and good manners","A private parents’ area protected by a PIN"],
  signIn:"Sign in",signUp:"Create account",email:"Email",password:"Password",password2:"Confirm password",parentName:"Your name",
  pwHint:"At least 8 characters",forgot:"Forgot password?",google:"Continue with Google",or:"or",
  resetTitle:"Reset your password",resetSub:"We will email you a link to choose a new password.",sendLink:"Send link",backSignIn:"Back to sign in",
@@ -44,7 +44,8 @@ en:{brand:"Kids Rewards",langBtn:"العربية",parents:"Parents",backKids:"Ba
  deleteAcc:"Delete account",deleteAsk:"This permanently deletes your account, your children and all progress. It cannot be undone.",
  deleteDemoAsk:"This clears all demo data on this device.",deleteForever:"Delete forever",
  privacy:"Privacy policy",install:"Install app",iosInstall:"To install on iPhone: tap Share, then “Add to Home Screen”.",
- loading:"Loading your family…"},
+ loading:"Loading your family…",
+ gamesSet:"Mini games",gamesSetSub:"learning games that earn extra stars",gamesOn:"Show the game corner",gamesCap:"Daily limit of game stars",noStars:"No stars"},
 ar:{brand:"مكافآت الأبطال",langBtn:"English",parents:"الوالدان",backKids:"العودة للأطفال",level:"المستوى",
  stars:"نجمة",streak:"يوم متتالٍ",toNext:(a,b)=>`${a} من ${b} نقطة للمستوى التالي`,top:"وصلت إلى أعلى مستوى!",
  trail:"رحلتي",today:"مهام اليوم",todaySub:(a,b)=>`أُنجز ${a} من ${b}`,side:"مهام جانبية",sideSub:"نقاط إضافية، مرة كل أسبوع",
@@ -66,7 +67,7 @@ ar:{brand:"مكافآت الأبطال",langBtn:"English",parents:"الوالد�
  offline:"أنت غير متصل. التغييرات محفوظة على هذا الجهاز وستُزامن عند عودة الاتصال.",denied:"تعذّر حفظ التغييرات. سجّل الدخول مرة أخرى.",
  lvlShort:"م",bonusLog:"مكافأة فورية",crown:"التاج",
  tagline:"نغرس العادات الحسنة، نجمةً بعد نجمة.",
- features:["مهام يومية للأعمار من 3 إلى 12 سنة، بالعربية والإنجليزية","مستويات وسلاسل أيام ومتجر مكافآت يحبه الأطفال","قسم خاص بالوالدين محمي برمز سري"],
+ features:["مهام يومية للأعمار من 3 إلى 12 سنة، بالعربية والإنجليزية","مستويات وسلاسل أيام ومتجر مكافآت يحبه الأطفال","ألعاب مصغّرة للأرقام والذاكرة والمنطق والأخلاق","قسم خاص بالوالدين محمي برمز سري"],
  signIn:"تسجيل الدخول",signUp:"إنشاء حساب",email:"البريد الإلكتروني",password:"كلمة المرور",password2:"تأكيد كلمة المرور",parentName:"اسمك",
  pwHint:"8 أحرف على الأقل",forgot:"نسيت كلمة المرور؟",google:"المتابعة بحساب Google",or:"أو",
  resetTitle:"استعادة كلمة المرور",resetSub:"سنرسل إلى بريدك رابطًا لاختيار كلمة مرور جديدة.",sendLink:"إرسال الرابط",backSignIn:"العودة لتسجيل الدخول",
@@ -88,7 +89,8 @@ ar:{brand:"مكافآت الأبطال",langBtn:"English",parents:"الوالد�
  deleteAcc:"حذف الحساب",deleteAsk:"سيُحذف حسابك وأطفالك وكل التقدم نهائيًا، ولا يمكن التراجع.",
  deleteDemoAsk:"سيتم مسح كل بيانات التجربة من هذا الجهاز.",deleteForever:"حذف نهائي",
  privacy:"سياسة الخصوصية",install:"تثبيت التطبيق",iosInstall:"للتثبيت على iPhone: اضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية».",
- loading:"جارٍ تحميل بيانات أسرتك…"}
+ loading:"جارٍ تحميل بيانات أسرتك…",
+ gamesSet:"الألعاب المصغّرة",gamesSetSub:"ألعاب تعليمية تمنح نجومًا إضافية",gamesOn:"إظهار ركن الألعاب",gamesCap:"الحد اليومي لنجوم الألعاب",noStars:"بدون نجوم"}
 };
 export const RANKS=[[1,"Seedling","برعم"],[10,"Explorer","مستكشف"],[20,"Helper","معاون"],[30,"Star","نجم"],[40,"Hero","بطل"],[50,"Knight","فارس"],[60,"Captain","قائد"],[70,"Sage","حكيم"],[80,"Master","خبير"],[90,"Legend","أسطورة"],[100,"Crown Holder","صاحب التاج"]];
 const K=(id,icon,en,ar,cat,pts,type,lo,hi)=>({id,icon,en,ar,cat,pts,type,lo,hi});
@@ -133,7 +135,7 @@ export const ICONS=["⭐","📖","🧹","🤝","🕌","✏️","🏃","🎨","�
 export const CATS=["morals","smart","social","habits"];
 export const CATCOLOR={morals:"var(--coral)",smart:"var(--sky)",social:"var(--leaf)",habits:"var(--amber)"};
 export const BONUS=["kindness","honesty","helping","effort"];
-export const defaults=()=>({v:2,lang:"ar",pinHash:"",kids:[],log:[],custom:[],hidden:[],redeem:[],rewards:[
+export const defaults=()=>({v:2,lang:"ar",pinHash:"",games:{on:true,cap:30},kids:[],log:[],custom:[],hidden:[],redeem:[],rewards:[
  {id:"r1",icon:"📱",en:"30 minutes of extra screen time",ar:"30 دقيقة إضافية على الشاشة",cost:60},
  {id:"r2",icon:"🍕",en:"Choose tonight's dinner",ar:"أختار عشاء الليلة",cost:80},
  {id:"r3",icon:"🌙",en:"Stay up 30 minutes later",ar:"أسهر 30 دقيقة إضافية",cost:100},

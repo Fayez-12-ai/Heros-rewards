@@ -1,5 +1,6 @@
 import { T, RANKS, CATALOG, AVATARS, ICONS, CATS, CATCOLOR, BONUS, defaults } from "./content.js";
 import * as B from "./backend.js";
+import * as G from "./games.js";
 
 /* ---------- helpers ---------- */
 const LANG_KEY = "kr-lang", DEMO_KEY = "kr-demo", DEMO_ON = "kr-demo-on";
@@ -20,7 +21,7 @@ const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return 
 /* ---------- state ---------- */
 let state = defaults();
 state.lang = ls.get(LANG_KEY) === "en" ? "en" : "ar";
-const ui = { phase: "boot", view: "kid", kid: null, modal: null, authTab: "in", msg: null, busy: false, note: "", fails: 0, lockUntil: 0 };
+const ui = { phase: "boot", view: "kid", kid: null, modal: null, authTab: "in", msg: null, busy: false, note: "", fails: 0, lockUntil: 0, game: null, gameRes: null };
 let user = null, unsub = null, deferred = false, installEvt = null, serverOk = false;
 const t = k => T[state.lang][k];
 
@@ -29,6 +30,7 @@ function normalize(d) {
   for (const k of ["kids", "log", "custom", "hidden", "redeem", "rewards"]) if (!Array.isArray(s[k])) s[k] = [];
   if (s.lang !== "en") s.lang = "ar";
   if (typeof s.pinHash !== "string") s.pinHash = "";
+  if (!s.games || typeof s.games !== "object") s.games = { on: true, cap: 30 };
   return s;
 }
 function save() {
@@ -96,8 +98,28 @@ function award(kid, pts) {
   const after = levelInfo(kid.xp).l; if (after > before) kid.stars += 10 * (after - before);
 }
 function streak(kid) {
-  const days = new Set(state.log.filter(e => e.k === kid.id && e.s === "a").map(e => e.day));
+  const days = new Set(state.log.filter(e => e.k === kid.id && e.s === "a" && !e.t.startsWith("game:")).map(e => e.day));
   let n = 0, i = days.has(today()) ? 0 : 1; while (days.has(daysAgo(i))) { n++; i++; } return n;
+}
+const gt = k => G.GT[state.lang][k];
+const gameStarsToday = kid => state.log.filter(e => e.k === kid.id && e.t.startsWith("game:") && e.day === today()).reduce((a, e) => a + e.p, 0);
+function creditGame() {
+  const g = ui.game, kid = curKid();
+  if (!g || !g.done || ui.gameRes) return;
+  const left = Math.max(0, state.games.cap - gameStarsToday(kid));
+  const stars = Math.min(g.score * G.STARS_PER_POINT, left);
+  ui.gameRes = { stars, capped: state.games.cap > 0 && left <= 0 };
+  if (stars > 0) {
+    const cat = G.GAMES.find(x => x.id === g.id).cat;
+    state.log.push({ id: uid(), k: kid.id, t: "game:" + g.id, d: today(), day: today(), s: "a", p: stars, c: cat });
+    award(kid, stars); save();
+  }
+}
+function gameCorner(kid) {
+  if (!state.games.on) return "";
+  const got = gameStarsToday(kid), cap = state.games.cap;
+  return `<section class="card corner"><h2>${gt("corner")} <small>${cap > 0 ? gt("cornerSub")(Math.min(got, cap), cap) : gt("cornerOff")}</small></h2>
+   <div class="gtiles">${G.GAMES.map(x => `<button class="gtile" data-act="gameStart" data-id="${x.id}"><span>${x.icon}</span>${gt(x.id)}</button>`).join("")}</div></section>`;
 }
 async function hashPin(pin) {
   const data = new TextEncoder().encode(`kids-rewards:${user.uid}:${pin}`);
@@ -202,13 +224,14 @@ function kidView() {
   ${trail(kid, li.l)}
   <section class="card"><h2>${t("today")} <small>${t("todaySub")(doneN, main.length)}</small></h2><ul class="tasks">${main.map(x => taskRow(kid, x)).join("")}</ul></section>
   <section class="card side"><h2>${t("side")} <small>${t("sideSub")}</small></h2><ul class="tasks">${side.map(x => taskRow(kid, x)).join("")}</ul></section>
+  ${gameCorner(kid)}
   <section class="card"><h2>${t("shop")} <small>${t("shopSub")}</small></h2><div class="shop">${state.rewards.map(r => {
     const short = r.cost - kid.stars;
     return `<div class="prize"><span class="ico">${r.icon || "🎁"}</span><h3>${esc(taskName(r))}</h3><span class="pts">★ ${r.cost}</span>
     ${short > 0 ? `<span class="muted">${t("need")(short)}</span>` : `<button class="btn leaf small" data-act="buy" data-id="${r.id}">${t("get")}</button>`}</div>`;
   }).join("")}</div></section>`;
 }
-function logName(e) { if (e.t.startsWith("bonus:")) return `${t("bonusLog")}: ${t(e.t.slice(6))}`; const x = findTask(e.t); return x ? taskName(x) : "—"; }
+function logName(e) { if (e.t.startsWith("game:")) return `🎮 ${gt(e.t.slice(5))}`; if (e.t.startsWith("bonus:")) return `${t("bonusLog")}: ${t(e.t.slice(6))}`; const x = findTask(e.t); return x ? taskName(x) : "—"; }
 function parentView() {
   const kid = curKid(), pend = state.log.filter(e => e.s === "p" && kidById(e.k)), due = state.redeem.filter(r => !r.given && kidById(r.k));
   const since = daysAgo(6), opt = (arr, f) => arr.map(f).join("");
@@ -247,6 +270,9 @@ function parentView() {
     <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off"></label>
     <label>${t("cost")}<input name="cost" type="number" min="10" max="5000" step="10" value="100" required></label>
     <button class="btn sun" type="submit">${t("add")}</button></form></details></section>
+  <section class="card"><h2>🎮 ${t("gamesSet")} <small>${t("gamesSetSub")}</small></h2>
+   <div class="row"><div class="grow">${t("gamesOn")}</div><button class="btn small ${state.games.on ? "sun" : ""}" data-act="gamesToggle" aria-pressed="${state.games.on}">${t(state.games.on ? "on" : "off")}</button></div>
+   <div class="row caprow"><div class="grow">${t("gamesCap")}</div>${[0, 10, 20, 30, 50].map(n => `<button class="btn small ${state.games.cap === n ? "sun" : ""}" data-act="gamesCap" data-id="${n}" aria-pressed="${state.games.cap === n}">${n === 0 ? t("noStars") : n}</button>`).join("")}</div></section>
   <section class="card"><h2>${t("tips")}</h2><ul class="tips">${t("tipList").map(x => `<li>${x}</li>`).join("")}</ul></section>
   <section class="card"><h2>${t("account")}</h2>
    <p>${user.demo ? t("demoBadge") : `${t("signedInAs")} <bdi dir="ltr">${esc(user.email || user.displayName || "")}</bdi>`}</p>
@@ -256,6 +282,7 @@ function parentView() {
    <p><a href="privacy.html">${t("privacy")}</a></p></section>`;
 }
 function modalHTML() {
+  if (ui.game) return `<div class="gwrap" role="dialog" aria-modal="true"><div class="gin">${G.view(ui.game, state.lang, ui.gameRes || {})}</div></div>`;
   let m = ui.modal;
   if (!m && ui.phase === "app" && ui.view === "kid" && state.kids.length) { const k = curKid(), l = levelInfo(k.xp).l; if (l > (k.seen || 1)) m = { type: "up", level: l }; }
   if (!m) return "";
@@ -355,7 +382,17 @@ const ACT = {
   delKidYes() { const id = ui.modal.id; ui.modal = null; state.kids = state.kids.filter(k => k.id !== id); state.log = state.log.filter(e => e.k !== id); state.redeem = state.redeem.filter(e => e.k !== id); state.custom = state.custom.filter(c => c.kid !== id); if (ui.kid === id) ui.kid = null; save(); },
   toggleTask(id) { state.hidden = state.hidden.includes(id) ? state.hidden.filter(x => x !== id) : state.hidden.concat(id); save(); },
   delTask(id) { state.custom = state.custom.filter(c => c.id !== id); state.log = state.log.filter(e => !(e.t === id && e.s === "p")); save(); },
-  delReward(id) { state.rewards = state.rewards.filter(r => r.id !== id); save(); }
+  delReward(id) { state.rewards = state.rewards.filter(r => r.id !== id); save(); },
+  gameStart(id) { ui.game = G.newGame(id, curKid().age, state.lang); ui.gameRes = null; },
+  gameAgain() { ui.game = G.newGame(ui.game.id, curKid().age, state.lang); ui.gameRes = null; },
+  gameClose() { ui.game = null; ui.gameRes = null; },
+  g(id) {
+    const [what, val] = id.split(":"), g = ui.game;
+    if (G.act(g, what, val) === "wait") setTimeout(() => { if (ui.game === g && g.up.length === 2) { G.act(g, "unflip"); render(); } }, 900);
+    creditGame();
+  },
+  gamesToggle() { state.games.on = !state.games.on; save(); },
+  gamesCap(n) { state.games.cap = Number(n); save(); }
 };
 function deleteAll(pw) {
   return busy(async () => {
