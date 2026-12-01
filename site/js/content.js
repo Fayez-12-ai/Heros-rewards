@@ -128,7 +128,7 @@ export const CATALOG=[
  K("cs5","🎁","Give to someone in need","أتصدق على محتاج","morals",35,"side",9,12),
  K("cs6","⚽","Play a sport with friends for 30 minutes","ألعب رياضة مع أصدقائي 30 دقيقة","social",25,"side",9,12)
 ];
-export const AVATARS=["🦁","🐯","🦊","🐼","🐨","🐰","🦄","🐬","🦉","🐢","🦋","🐝"];
+export const AVATARS=["🦁","🐯","🦊","🐼","🐨","🐰","🐧","🐬","🦉","🐢","🦋","🐝"];
 export const ICONS=["⭐","📖","🧹","🤝","🕌","✏️","🏃","🎨","🌱","🍽️","💡","❤️"];
 export const CATS=["morals","smart","social","habits"];
 export const CATCOLOR={morals:"var(--coral)",smart:"var(--sky)",social:"var(--leaf)",habits:"var(--amber)"};
