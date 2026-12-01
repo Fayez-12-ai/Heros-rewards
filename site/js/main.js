@@ -3,6 +3,7 @@ import * as B from "./backend.js";
 import * as G from "./games.js";
 
 /* ---------- helpers ---------- */
+const APP_VERSION = "1.1 (games)";
 const LANG_KEY = "kr-lang", DEMO_KEY = "kr-demo", DEMO_ON = "kr-demo-on";
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -169,7 +170,7 @@ function authView() {
   <section class="card">${form}</section>
   <section class="card demo"><h2>${t("demo")}</h2><p class="muted">${t("demoSub")}</p><button class="btn grape" data-act="demo">${t("demo")}</button></section>
   ${isIOS() ? `<p class="muted center">${t("iosInstall")}</p>` : ""}
-  <footer class="foot"><a href="privacy.html">${t("privacy")}</a></footer>`;
+  <footer class="foot"><a href="privacy.html">${t("privacy")}</a> · <span class="muted">v${APP_VERSION}</span></footer>`;
 }
 function pinForm(kind) {
   return `<form class="stack" data-form="${kind}">
@@ -279,7 +280,7 @@ function parentView() {
    <div class="row"><button class="btn small" data-act="changePin">${t("changePin")}</button>
     <button class="btn small" data-act="signOut">${t(user.demo ? "leaveDemo" : "signOut")}</button>
     <button class="btn small danger" data-act="delAcc">${t("deleteAcc")}</button></div>
-   <p><a href="privacy.html">${t("privacy")}</a></p></section>`;
+   <p><a href="privacy.html">${t("privacy")}</a> · <span class="muted">v${APP_VERSION}</span></p></section>`;
 }
 function modalHTML() {
   if (ui.game) return `<div class="gwrap" role="dialog" aria-modal="true"><div class="gin">${G.view(ui.game, state.lang, ui.gameRes || {})}</div></div>`;
@@ -460,4 +461,4 @@ async function boot() {
   } else if (!user) { ui.phase = "auth"; render(); }
 }
 boot();
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});

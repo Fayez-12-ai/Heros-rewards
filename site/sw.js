@@ -1,11 +1,11 @@
 /* Offline support. Bump VERSION whenever you publish changes. */
-const VERSION = "kr-v4";
+const VERSION = "kr-v5";
 const SHELL = ["./", "index.html", "styles.css", "privacy.html", "manifest.webmanifest",
   "js/main.js", "js/content.js", "js/backend.js", "js/firebase-config.js", "js/games.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/favicon.svg"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
@@ -25,7 +25,7 @@ self.addEventListener("fetch", e => {
   }
   if (url.origin !== location.origin) return; // leave Firebase APIs alone
   // Own files: network first so updates arrive, cache when offline.
-  e.respondWith(fetch(req).then(res => {
+  e.respondWith(fetch(req, { cache: "no-cache" }).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
     return res;
   }).catch(() => caches.match(req).then(hit => hit || (req.mode === "navigate" ? caches.match("index.html") : undefined))));
