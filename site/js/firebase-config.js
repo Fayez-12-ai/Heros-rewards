@@ -1,12 +1,10 @@
-/* Paste your Firebase web app config here (Firebase console → Project settings → Your apps → Web app).
-   These values are NOT secret: they identify the project. Security comes from the Firestore rules
-   in firestore.rules, which let each signed-in family read and write only its own data.
-   While apiKey is left as "YOUR_API_KEY", the site runs in demo mode only. */
+/* Firebase web app config. These values are public identifiers, not secrets:
+   security comes from the Firestore rules in firestore.rules. */
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyCIuMvhsRoKJJjWMUEU2d_rPb4VgbYsT8o",
+  authDomain: "heros-rewards.firebaseapp.com",
+  projectId: "heros-rewards",
+  storageBucket: "heros-rewards.firebasestorage.app",
+  messagingSenderId: "217846990030",
+  appId: "1:217846990030:web:4bd2a9189055430fbffc9f"
 };
