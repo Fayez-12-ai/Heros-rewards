@@ -139,7 +139,7 @@ window.renderAt = function (t) {
   /* problem */
   const tp = t - P.start - P.voAt; // seconds into v01
   show("problem", t < R.start + .6 ? 1 : 0);
-  pop($("b1"), (tp - 1.75) / .45); pop($("b2"), (tp - 3.25) / .45); pop($("b3"), (tp - 4.75) / .45);
+  pop($("b1"), (tp - 1.76) / .45); pop($("b2"), (tp - 3.0) / .45); pop($("b3"), (tp - 4.12) / .45);
   $("ptitle").style.opacity = clamp((tp + .3) / .5);
   const tired = clamp((tp - 6.7) / 1.2);
   $("batt").style.width = (100 - 80 * tired) + "%";
