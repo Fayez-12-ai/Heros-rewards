@@ -1,0 +1,15 @@
+var comp = app.project.items.addComp("Title", 1080, 1080, 1, 4, 30);
+var bg = comp.layers.addSolid([1,0.96,0.88], "BG", 1080, 1080, 1);
+var t = comp.layers.addText("مكافآت الأبطال");
+var td = t.property("Source Text").value; td.fontSize = 120; td.fillColor = [0.95,0.45,0.2]; td.justification = ParagraphJustification.CENTER_JUSTIFY;
+t.property("Source Text").setValue(td);
+var tr = t.property("Transform");
+tr.property("Position").setValue([540,560]);
+tr.property("Scale").setValueAtTime(0,[0,0]); tr.property("Scale").setValueAtTime(0.6,[115,115]); tr.property("Scale").setValueAtTime(0.9,[100,100]);
+tr.property("Opacity").setValueAtTime(0,0); tr.property("Opacity").setValueAtTime(0.4,100);
+tr.property("Rotation").setValueAtTime(0,-12); tr.property("Rotation").setValueAtTime(0.9,0);
+var s = comp.layers.addText("Kids Rewards 🐧");
+var sd = s.property("Source Text").value; sd.fontSize = 60; sd.fillColor=[0.2,0.3,0.5]; s.property("Source Text").setValue(sd);
+s.property("Transform").property("Position").setValueAtTime(1,[540,1200]); s.property("Transform").property("Position").setValueAtTime(1.6,[540,700]);
+app.project.save(new File("/tmp/claude-0/-home-user/39bd3908-c1b5-565c-9e02-04400a42e17c/scratchpad/artcraft/test/title.ecproj"));
+writeLn("ok " + comp.numLayers);

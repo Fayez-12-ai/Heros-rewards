@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@600;800&family=Readex+Pro:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#E9F5F1;--ink:#16324A;--sun:#FFC233;--grape:#6D4CE0;--coral:#F2584A;--leaf:#1E9A63;--sky:#2B86C9;--muted:#566E80;
+  --display:"Baloo Bhaijaan 2","Readex Pro",sans-serif;--body:"Readex Pro",sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;width:540px;height:960px;overflow:hidden}
+body{background:var(--paper);font-family:var(--body);color:var(--ink);
+  background-image:radial-gradient(rgba(22,50,74,.08) 1.5px,transparent 1.5px);background-size:22px 22px;position:relative}
+.layer{position:absolute;inset:0;opacity:0}
+.abs{position:absolute}
+.center{left:0;right:0;text-align:center}
+
+/* ---------- problem ---------- */
+#problem{background:#FFF6E5;background-image:radial-gradient(rgba(22,50,74,.07) 1.5px,transparent 1.5px);background-size:22px 22px}
+.room{position:absolute;left:30px;right:30px;top:250px;height:470px;border:3px solid var(--ink);border-radius:28px;background:#fff;box-shadow:0 6px 0 var(--ink);overflow:hidden}
+.floor{position:absolute;left:0;right:0;bottom:0;height:120px;background:#F3E3C7;border-top:3px solid var(--ink)}
+.person{position:absolute;font-size:118px;line-height:1}
+.toy{position:absolute;font-size:46px}
+.mood{position:absolute;width:62px;height:62px;border-radius:50%;background:#fff;border:3px solid var(--ink);display:grid;place-items:center;font-size:38px;box-shadow:0 3px 0 var(--ink);opacity:0}
+.bubble{position:absolute;background:#fff;border:3px solid var(--ink);border-radius:22px;padding:8px 18px;font-weight:600;font-size:26px;box-shadow:0 4px 0 var(--ink);white-space:nowrap}
+.bubble::after{content:"";position:absolute;bottom:-14px;right:34px;width:22px;height:22px;background:#fff;border-right:3px solid var(--ink);border-bottom:3px solid var(--ink);transform:rotate(45deg)}
+.chip{display:inline-block;background:var(--ink);color:#fff;border-radius:999px;padding:6px 20px;font-weight:600;font-size:22px}
+.ptitle{font-family:var(--display);font-weight:800;font-size:44px;line-height:1.15}
+.battery{position:absolute;width:86px;height:40px;border:3px solid var(--ink);border-radius:8px;background:#fff;padding:4px}
+.battery::after{content:"";position:absolute;left:-9px;top:10px;width:6px;height:14px;background:var(--ink);border-radius:2px}
+.battery i{display:block;height:100%;border-radius:3px;background:var(--leaf)}
+
+/* ---------- reveal ---------- */
+#reveal{background:var(--sun);background-image:radial-gradient(rgba(22,50,74,.12) 2px,transparent 2px);background-size:26px 26px}
+.logo{position:absolute;left:50%;width:190px;height:190px;margin-left:-95px;border-radius:50%;background:#fff;border:5px solid var(--ink);box-shadow:0 8px 0 var(--ink);display:grid;place-items:center;font-size:110px}
+.orb{position:absolute;font-size:52px}
+.rtitle{font-family:var(--display);font-weight:800;font-size:66px;line-height:1}
+.rsub{font-size:26px;font-weight:600}
+
+/* ---------- app ---------- */
+#step{position:absolute;top:34px;left:0;right:0;text-align:center}
+#step .n{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--sun);border:3px solid var(--ink);font-family:var(--display);font-weight:800;font-size:26px;margin-inline-end:10px;box-shadow:0 3px 0 var(--ink);vertical-align:middle}
+#step .t{font-family:var(--display);font-weight:800;font-size:34px;vertical-align:middle}
+#phone{position:absolute;left:100px;top:110px;width:340px;height:712px;border-radius:46px;background:var(--ink);padding:10px;box-shadow:0 10px 0 rgba(22,50,74,.25)}
+#screen{position:relative;direction:ltr;width:320px;height:692px;border-radius:36px;overflow:hidden;background:var(--paper)}
+#status{height:26px;display:flex;justify-content:space-between;align-items:center;padding:0 26px;font-size:12px;font-weight:600;direction:ltr;background:var(--paper)}
+#notch{position:absolute;top:6px;left:50%;width:92px;height:22px;margin-left:-46px;border-radius:12px;background:var(--ink);z-index:2}
+#app{border:0;width:390px;height:812px;transform-origin:0 0;display:block}
+#skip{position:absolute;top:330px;left:0;right:0;text-align:center;opacity:0;z-index:6}
+#skip span{display:inline-block;background:var(--grape);color:#fff;border-radius:999px;padding:10px 26px;font-weight:600;font-size:28px;border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink)}
+
+/* ---------- end ---------- */
+#end{background:var(--sun);background-image:radial-gradient(rgba(22,50,74,.12) 2px,transparent 2px);background-size:26px 26px}
+.feat{display:inline-block;background:#fff;border:3px solid var(--ink);border-radius:999px;padding:6px 16px;margin:6px;font-weight:600;font-size:21px;box-shadow:0 3px 0 var(--ink)}
+.url{display:inline-block;background:var(--ink);color:#fff;border-radius:16px;padding:12px 20px;font-weight:600;font-size:21px;direction:ltr}
+
+/* ---------- overlays ---------- */
+#sub{position:absolute;left:24px;right:24px;bottom:26px;text-align:center;z-index:20}
+#sub span{display:inline-block;background:rgba(22,50,74,.92);color:#fff;border-radius:16px;padding:8px 18px;font-size:23px;font-weight:500;line-height:1.5;max-width:100%}
+#finger{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(255,255,255,.55);border:3px solid var(--ink);z-index:30;opacity:0;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+#ripple{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:4px solid var(--grape);z-index:29;opacity:0}
+#wipe{position:absolute;left:50%;top:50%;width:10px;height:10px;border-radius:50%;background:var(--sun);z-index:40;transform:translate(-50%,-50%) scale(0)}
+</style>
+</head>
+<body>
+
+<section class="layer" id="problem">
+  <div class="abs center" style="top:60px"><span class="chip" id="pchip">المشكلة</span></div>
+  <div class="abs center ptitle" style="top:118px" id="ptitle">كل يوم… نفس القصة</div>
+  <div class="room">
+    <div class="floor"></div>
+    <div class="person" id="parent" style="right:40px;bottom:70px">👩</div>
+    <div class="person" id="kid" style="left:50px;bottom:60px;font-size:96px">🧒</div>
+    <div class="toy" id="phoneToy" style="left:130px;bottom:88px;font-size:44px">📱</div>
+    <div class="toy" style="left:30px;bottom:14px;transform:rotate(-20deg)">🧸</div>
+    <div class="toy" style="left:150px;bottom:20px">🧩</div>
+    <div class="toy" style="left:240px;bottom:10px;transform:rotate(15deg)">🚗</div>
+    <div class="toy" style="right:150px;bottom:16px">🧦</div>
+    <div class="toy" style="left:90px;top:40px;font-size:40px;opacity:0" id="zz">💤</div>
+    <div class="mood" id="pm" style="right:165px;bottom:150px">😟</div>
+    <div class="mood" id="km" style="left:150px;bottom:170px">🙄</div>
+    <div class="battery" id="battery" style="right:30px;top:26px"><i id="batt"></i></div>
+  </div>
+  <div class="bubble" id="b1" style="right:60px;top:300px">رتّب غرفتك!</div>
+  <div class="bubble" id="b2" style="right:150px;top:370px">صلِّ في وقتك!</div>
+  <div class="bubble" id="b3" style="right:80px;top:440px">اترك الجوال!</div>
+  <div class="abs center ptitle" style="top:760px;font-size:36px;opacity:0" id="ptired">أوامر كثيرة… وتعب أكثر 😮‍💨</div>
+</section>
+
+<section class="layer" id="reveal">
+  <div class="orb" id="o1">⭐</div><div class="orb" id="o2">🏆</div><div class="orb" id="o3">🎁</div><div class="orb" id="o4">🎮</div>
+  <div class="logo" id="rlogo" style="top:250px">⭐</div>
+  <div class="abs center rtitle" id="rtitle" style="top:480px">مكافآت الأبطال</div>
+  <div class="abs center rsub" id="rsub" style="top:570px">العادات الحسنة… مغامرة ممتعة!</div>
+</section>
+
+<section class="layer" id="appl">
+  <div id="step"><span class="n" id="stepn">١</span><span class="t" id="stept"></span></div>
+  <div id="skip"><span>⏩ بعد أسبوعين</span></div>
+  <div id="phone"><div id="screen"><div id="notch"></div>
+    <div id="status"><span>9:41</span><span>●●● ▮</span></div>
+    <iframe id="app" src="app/index.html"></iframe></div></div>
+</section>
+
+<section class="layer" id="end">
+  <div class="logo" id="elogo" style="top:150px">⭐</div>
+  <div class="abs center rtitle" style="top:380px">مكافآت الأبطال</div>
+  <div class="abs center" style="top:452px;font-family:var(--display);font-weight:800;font-size:30px;direction:ltr">Kids Rewards</div>
+  <div class="abs center rsub" style="top:510px">نغرس العادات الحسنة، نجمةً بعد نجمة</div>
+  <div class="abs center" id="feats" style="top:580px;padding:0 30px">
+    <span class="feat">✅ مجاني</span><span class="feat">🚫 بدون إعلانات</span><span class="feat">🌍 عربي و English</span><span class="feat">📱 للجوال والتابلت</span>
+  </div>
+  <div class="abs center" id="eurl" style="top:735px"><span class="url">fayez-12-ai.github.io/Heros-rewards</span></div>
+</section>
+
+<div id="sub"><span id="subt"></span></div>
+<div id="ripple"></div><div id="finger"></div>
+<div id="wipe"></div>
+
+<script>
+const $ = s => document.getElementById(s);
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = clamp(x); return x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+const back = x => { x = clamp(x); const c = 1.7; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const pop = (el, x, base = "") => { el.style.opacity = clamp(x * 3); el.style.transform = `${base} scale(${back(x)})`; };
+const AR = "٠١٢٣٤٥٦٧٨٩";
+window.AR = AR;
+let TL = null;
+window.setTimeline = tl => { TL = tl; };
+window.appScale = () => { const s = 320 / 390; $("app").style.transform = `scale(${s})`; return s; };
+appScale();
+
+/* scene-local t: problem/reveal/app/end, and the transitions between them */
+window.renderAt = function (t) {
+  const S = TL.scenes, at = id => S.find(s => s.id === id);
+  const P = at("problem"), R = at("reveal"), E = at("end");
+  const appStart = S.find(s => s.app).start, appEnd = E.start;
+  const show = (id, on) => $(id).style.opacity = on;
+
+  /* problem */
+  const tp = t - P.start - P.voAt; // seconds into v01
+  show("problem", t < R.start + .6 ? 1 : 0);
+  pop($("b1"), (tp - 1.75) / .45); pop($("b2"), (tp - 3.25) / .45); pop($("b3"), (tp - 4.75) / .45);
+  $("ptitle").style.opacity = clamp((tp + .3) / .5);
+  const tired = clamp((tp - 6.7) / 1.2);
+  $("batt").style.width = (100 - 80 * tired) + "%";
+  $("batt").style.background = tired > .6 ? "var(--coral)" : tired > .3 ? "var(--sun)" : "var(--leaf)";
+  $("pm").textContent = tp > 7.2 ? "😩" : "😟";
+  pop($("pm"), (tp - 3.4) / .4);
+  pop($("km"), (tp - 8.6) / .4);
+  $("zz").style.opacity = clamp((tp - 8.8) / .4);
+  $("zz").style.transform = `translateY(${-8 * Math.sin(tp * 3)}px)`;
+  $("phoneToy").style.transform = `rotate(${6 * Math.sin(tp * 5)}deg)`;
+  $("ptired").style.opacity = clamp((tp - 6.9) / .5);
+  ["b1", "b2", "b3"].forEach((b, i) => { if (tp > 6.6) $(b).style.transform = `scale(${1 + .04 * Math.sin(tp * 9 + i)}) rotate(${2 * Math.sin(tp * 7 + i)}deg)`; });
+
+  /* reveal */
+  const tr = t - R.start;
+  $("reveal").style.opacity = tr < 0 ? 0 : 1 - ease((t - (appStart - .7)) / .8);
+  pop($("rlogo"), (tr - .25) / .6);
+  $("rlogo").style.transform += ` rotate(${(1 - clamp((tr - .25) / .8)) * -40}deg)`;
+  const tt = clamp((tr - .7) / .5); $("rtitle").style.opacity = tt; $("rtitle").style.transform = `translateY(${(1 - ease(tt)) * 30}px)`;
+  const ts = clamp((tr - 1.3) / .5); $("rsub").style.opacity = ts; $("rsub").style.transform = `translateY(${(1 - ease(ts)) * 20}px)`;
+  [["o1", 0], ["o2", 1.57], ["o3", 3.14], ["o4", 4.71]].forEach(([id, ph], i) => {
+    const a = tr * .9 + ph, r = 150, o = $(id);
+    o.style.left = (270 + Math.cos(a) * r * 1.25 - 26) + "px"; o.style.top = (345 + Math.sin(a) * r - 26) + "px";
+    o.style.opacity = clamp((tr - .9 - i * .15) / .4);
+  });
+
+  /* app */
+  const ta = t - appStart;
+  show("appl", t >= appStart - .6 && t < appEnd + .4 ? 1 : 0);
+  const rise = ease((ta + .6) / .9);
+  $("phone").style.transform = `translateY(${(1 - rise) * 900}px)`;
+  const sc = S.filter(s => s.app && t >= s.start - .05).pop() || S.find(s => s.app);
+  const ls = t - sc.start;
+  $("stepn").textContent = AR[sc.n];
+  $("stept").textContent = sc.title;
+  const st = ease(ls / .45);
+  $("step").style.opacity = st; $("step").style.transform = `translateX(${(1 - st) * -60}px)`;
+  const sk = S.find(s => s.skipAt !== undefined && t >= s.start && t < s.start + s.dur);
+  $("skip").style.opacity = sk ? clamp((t - sk.start - .2) / .3) * clamp((sk.start + 2.4 - t) / .4) : 0;
+
+  /* end */
+  const te = t - E.start;
+  show("end", te >= 0 ? 1 : 0);
+  pop($("elogo"), (te - .2) / .6);
+  $("feats").style.opacity = clamp((te - 1.4) / .5);
+  $("eurl").style.opacity = clamp((te - 2.2) / .5);
+  $("elogo").style.transform += ` rotate(${Math.sin(te * 2) * 6}deg)`;
+
+  /* wipes: problem→reveal, app→end */
+  const w1 = (t - (R.start - .35)) / .7, w2 = (t - (E.start - .35)) / .7;
+  const w = (w1 > 0 && w1 < 1) ? w1 : (w2 > 0 && w2 < 1) ? w2 : -1;
+  $("wipe").style.transform = `translate(-50%,-50%) scale(${w < 0 ? 0 : w < .5 ? ease(w * 2) * 240 : 240})`;
+  $("wipe").style.opacity = w < 0 ? 0 : w < .5 ? 1 : 1 - ease((w - .5) * 2);
+
+  /* subtitles */
+  const cue = TL.subs.find(c => t >= c.a && t < c.b);
+  $("subt").textContent = cue ? cue.text.replace(/[،:.]$/, "") : "";
+  $("sub").style.opacity = cue ? 1 : 0;
+};
+window.setFinger = (x, y, vis, press, rip) => {
+  const f = $("finger"), r = $("ripple");
+  f.style.left = x + "px"; f.style.top = y + "px"; f.style.opacity = vis;
+  f.style.transform = `scale(${press ? .82 : 1})`;
+  r.style.left = x + "px"; r.style.top = y + "px";
+  r.style.opacity = rip > 0 && rip < 1 ? 1 - rip : 0; r.style.transform = `scale(${1 + rip * 1.6})`;
+};
+</script>
+</body>
+</html>
