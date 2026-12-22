@@ -1,6 +1,6 @@
 /* All text, task catalogue and defaults. Arabic and English side by side. */
 export const T={
-en:{brand:"Kids Rewards",langBtn:"العربية",parents:"Parents",backKids:"Back to kids",level:"Level",
+en:{brand:"Kids Rewards",listen:n=>`Listen: ${n}`,noVoice:"Sorry, read-aloud is not supported in this browser.",noVoiceLang:"No English voice on this device; it may sound different.",themeBtn:"My colours",themeTitle:"My colours",themeFor:n=>`Pick the colours ${n} likes`,themeReady:"Ready themes",themeCustom:"Make your own",themeReset:"Back to default",themeDone:"Done",c_primary:"Main",c_accent:"Accent",c_bg:"Background",c_card:"Cards",c_text:"Text",langBtn:"العربية",parents:"Parents",backKids:"Back to kids",level:"Level",
  stars:"stars",streak:"day streak",toNext:(a,b)=>`${a} of ${b} points to the next level`,top:"You reached the top level!",
  trail:"My journey",today:"Today's missions",todaySub:(a,b)=>`${a} of ${b} done`,side:"Side quests",sideSub:"bonus points, once a week",
  shop:"Reward shop",shopSub:"spend your stars",done:"I did it!",waiting:"Waiting for a parent",undo:"Undo",approved:"Done",
@@ -46,7 +46,7 @@ en:{brand:"Kids Rewards",langBtn:"العربية",parents:"Parents",backKids:"Ba
  privacy:"Privacy policy",install:"Install app",iosInstall:"To install on iPhone: tap Share, then “Add to Home Screen”.",
  loading:"Loading your family…",
  gamesSet:"Mini games",gamesSetSub:"learning games that earn extra stars",gamesOn:"Show the game corner",gamesCap:"Daily limit of game stars",noStars:"No stars"},
-ar:{brand:"مكافآت الأبطال",langBtn:"English",parents:"الوالدان",backKids:"العودة للأطفال",level:"المستوى",
+ar:{brand:"مكافآت الأبطال",listen:n=>`استمع: ${n}`,noVoice:"عذرًا، القراءة الصوتية غير مدعومة في هذا المتصفح.",noVoiceLang:"لا يوجد صوت عربي في هذا الجهاز، قد تُقرأ بصوت مختلف.",themeBtn:"ألواني",themeTitle:"ألواني",themeFor:n=>`اختر الألوان التي يحبها ${n}`,themeReady:"ثيمات جاهزة",themeCustom:"ألوان على ذوقك",themeReset:"رجوع للافتراضي",themeDone:"تم",c_primary:"الرئيسي",c_accent:"التمييز",c_bg:"الخلفية",c_card:"البطاقات",c_text:"النص",langBtn:"English",parents:"الوالدان",backKids:"العودة للأطفال",level:"المستوى",
  stars:"نجمة",streak:"يوم متتالٍ",toNext:(a,b)=>`${a} من ${b} نقطة للمستوى التالي`,top:"وصلت إلى أعلى مستوى!",
  trail:"رحلتي",today:"مهام اليوم",todaySub:(a,b)=>`أُنجز ${a} من ${b}`,side:"مهام جانبية",sideSub:"نقاط إضافية، مرة كل أسبوع",
  shop:"متجر المكافآت",shopSub:"استبدل نجومك",done:"أنجزتها!",waiting:"بانتظار موافقة الوالدين",undo:"تراجع",approved:"تمّت",

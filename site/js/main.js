@@ -1,10 +1,12 @@
 import { T, RANKS, CATALOG, AVATARS, ICONS, CATS, CATCOLOR, BONUS, defaults } from "./content.js";
 import * as B from "./backend.js";
 import * as G from "./games.js";
+import * as TH from "./theme.js";
 
 /* ---------- helpers ---------- */
-const APP_VERSION = "1.1 (games)";
+const APP_VERSION = "1.2 (voice + themes)";
 const LANG_KEY = "kr-lang", DEMO_KEY = "kr-demo", DEMO_ON = "kr-demo-on";
+const kidKey = () => "kr-kid:" + (user ? user.uid : "");
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -32,6 +34,7 @@ function normalize(d) {
   if (s.lang !== "en") s.lang = "ar";
   if (typeof s.pinHash !== "string") s.pinHash = "";
   if (!s.games || typeof s.games !== "object") s.games = { on: true, cap: 30 };
+  s.kids.forEach(k => { if (k && "theme" in k && !TH.valid(k.theme)) delete k.theme; });
   return s;
 }
 function save() {
@@ -48,7 +51,7 @@ function save() {
 
 /* ---------- sessions ---------- */
 function startFamily() {
-  ui.phase = "loading"; ui.view = "kid"; ui.modal = null; ui.kid = null; render();
+  ui.phase = "loading"; ui.view = "kid"; ui.modal = null; ui.kid = ls.get(kidKey()); render();
   if (user.demo) {
     let saved = null; try { saved = JSON.parse(ls.get(DEMO_KEY)); } catch (e) {}
     const lang = state.lang; state = normalize(saved || { lang }); state.lang = lang;
@@ -129,13 +132,58 @@ async function hashPin(pin) {
 }
 const errText = e => { const m = t("err"); return m[e && e.code] || m.generic; };
 
+/* ---------- read aloud ---------- */
+const synth = typeof window !== "undefined" && "speechSynthesis" in window && typeof SpeechSynthesisUtterance !== "undefined" ? window.speechSynthesis : null;
+if (synth) { synth.getVoices(); if ("onvoiceschanged" in synth) synth.onvoiceschanged = () => synth.getVoices(); }
+function pickVoice(lang) {
+  const vs = synth.getVoices(), norm = v => (v.lang || "").replace("_", "-").toLowerCase(), base = lang.slice(0, 2);
+  return vs.find(v => norm(v) === lang.toLowerCase() && /google|natural|online/i.test(v.name))
+    || vs.find(v => norm(v) === lang.toLowerCase()) || vs.find(v => norm(v).startsWith(base)) || null;
+}
+const sayBtn = (id, name) => `<button type="button" class="say" data-act="say" data-id="${esc(id)}" aria-label="${esc(t("listen")(name))}" title="${esc(t("listen")(name))}">🔊</button>`;
+function speak(text) {
+  if (!synth) { toast(t("noVoice")); return; }
+  try {
+    const lang = state.lang === "ar" ? "ar-SA" : "en-US", u = new SpeechSynthesisUtterance(text);
+    u.lang = lang; u.rate = 0.88; u.pitch = 1.1;
+    const v = pickVoice(lang);
+    if (v) u.voice = v; else if (synth.getVoices().length) toast(t("noVoiceLang"));
+    const busyNow = synth.speaking || synth.pending;
+    synth.cancel();                                    // never let two readings overlap
+    if (busyNow) setTimeout(() => synth.speak(u), 60); else synth.speak(u);
+  } catch (e) { toast(t("noVoice")); }
+}
+
+/* ---------- colour themes ---------- */
+const pickColors = th => Object.fromEntries(TH.KEYS.map(k => [k, th[k]]));
+function themePanel() {
+  const k = curKid(), cur = TH.colorsOf(k.theme), sel = k.theme ? k.theme.id : "";
+  const sw = th => `<span class="sw" aria-hidden="true">${["bg", "card", "primary", "accent", "text"].map(c => `<i style="background:${th[c]}"></i>`).join("")}</span>`;
+  return `<h2>🎨 ${t("themeTitle")}</h2><p class="muted">${esc(t("themeFor")(k.name))}</p>
+   <h3>${t("themeReady")}</h3>
+   <div class="themes">${TH.THEMES.map(th => `<button type="button" class="theme-opt" data-act="themePick" data-id="${th.id}" aria-pressed="${sel === th.id}">${sw(th)}<span>${th.icon} ${th[state.lang]}</span></button>`).join("")}</div>
+   <h3>${t("themeCustom")}</h3>
+   <div class="pickers">${TH.KEYS.map(c => `<label><input type="color" data-theme-key="${c}" value="${cur[c].toLowerCase()}">${t("c_" + c)}</label>`).join("")}</div>
+   <div class="two"><button type="button" class="btn" data-act="themeReset">${t("themeReset")}</button><button type="button" class="btn sun" data-act="close">${t("themeDone")}</button></div>`;
+}
+/* Colour pickers: show each change at once, save when the child settles on a colour. */
+function themeInput(e, commit) {
+  const el = e.target.closest && e.target.closest("[data-theme-key]"); if (!el) return;
+  const k = curKid(); if (!k) return;
+  k.theme = Object.assign({}, pickColors(TH.colorsOf(k.theme)), { id: "custom", [el.dataset.themeKey]: el.value.toUpperCase() });
+  TH.apply(k.theme);
+  if (commit) { save(); render(); }
+}
+document.addEventListener("input", e => themeInput(e, false));
+document.addEventListener("change", e => themeInput(e, true));
+
 /* ---------- views ---------- */
 function header() {
   const inApp = ui.phase === "app" && state.pinHash && state.kids.length;
   const install = installEvt ? `<button class="btn small" data-act="install">${t("install")}</button>` : "";
   return `<header class="top"><div class="brand"><i aria-hidden="true">★</i>${t("brand")}</div>
   ${install}<button class="btn small" data-act="lang" lang="${state.lang === "ar" ? "en" : "ar"}">${t("langBtn")}</button>
-  ${inApp ? (ui.view === "parent" ? `<button class="btn small sun" data-act="kids">${t("backKids")}</button>` : `<button class="btn small" data-act="gate">🔒 ${t("parents")}</button>`) : ""}
+  ${inApp ? (ui.view === "parent" ? `<button class="btn small sun" data-act="kids">${t("backKids")}</button>` : `<button class="btn small" data-act="theme">🎨 ${t("themeBtn")}</button><button class="btn small" data-act="gate">🔒 ${t("parents")}</button>`) : ""}
   </header>
   ${user && user.demo && ui.phase === "app" ? `<p class="note">${t("demoBadge")}</p>` : ""}
   ${ui.note ? `<p class="note err" role="alert">${t(ui.note)}</p>` : ""}`;
@@ -209,7 +257,7 @@ function taskRow(kid, x) {
     : st === "p" ? `<span class="state">⏳ ${t("waiting")}</span><button class="btn ghost small" data-act="unclaim" data-id="${e.id}">${t("undo")}</button>`
     : `<button class="btn ${x.type === "side" ? "grape" : "sun"}" data-act="claim" data-id="${x.id}">${t("done")}</button>`;
   return `<li class="task ${st === "a" ? "ok" : st === "p" ? "wait" : ""}"><span class="ico">${x.icon}</span>
-   <div><h3>${esc(taskName(x))}</h3><div class="meta"><span class="pill c-${x.cat}">${t(x.cat)}</span><span class="pts">+${x.pts} ★</span></div></div>
+   <div><div class="ttl"><h3>${esc(taskName(x))}</h3>${sayBtn("t:" + x.id, taskName(x))}</div><div class="meta"><span class="pill c-${x.cat}">${t(x.cat)}</span><span class="pts">+${x.pts} ★</span></div></div>
    <div class="act">${act}</div></li>`;
 }
 function kidView() {
@@ -228,7 +276,7 @@ function kidView() {
   ${gameCorner(kid)}
   <section class="card"><h2>${t("shop")} <small>${t("shopSub")}</small></h2><div class="shop">${state.rewards.map(r => {
     const short = r.cost - kid.stars;
-    return `<div class="prize"><span class="ico">${r.icon || "🎁"}</span><h3>${esc(taskName(r))}</h3><span class="pts">★ ${r.cost}</span>
+    return `<div class="prize"><div class="ttl"><span class="ico">${r.icon || "🎁"}</span>${sayBtn("r:" + r.id, taskName(r))}</div><h3>${esc(taskName(r))}</h3><span class="pts">★ ${r.cost}</span>
     ${short > 0 ? `<span class="muted">${t("need")(short)}</span>` : `<button class="btn leaf small" data-act="buy" data-id="${r.id}">${t("get")}</button>`}</div>`;
   }).join("")}</div></section>`;
 }
@@ -310,7 +358,8 @@ function modalHTML() {
   if (m.type === "up") body = `<h2>${t("levelUp")}</h2><div class="big">${m.level}</div><p>${rankOf(m.level)}<br>${t("levelUpSub")(m.level)}</p><button class="btn sun" data-act="seen">${t("hooray")}</button>`;
   if (m.type === "buy") body = `<h2>${m.icon}</h2><p>${esc(t("buyAsk")(m.title, m.cost))}</p><div class="two"><button class="btn leaf" data-act="buyYes">${t("yes")}</button><button class="btn" data-act="close">${t("no")}</button></div>`;
   if (m.type === "delKid") body = `<p>${esc(t("delAsk")(m.name))}</p><div class="two"><button class="btn danger" data-act="delKidYes">${t("yes")}</button><button class="btn sun" data-act="close">${t("no")}</button></div>`;
-  return `<div class="veil"><div class="dialog" role="dialog" aria-modal="true">${body}</div></div>`;
+  if (m.type === "theme") body = themePanel();
+  return `<div class="veil"><div class="dialog${m.type === "theme" ? " theme" : ""}" role="dialog" aria-modal="true">${body}</div></div>`;
 }
 function render() {
   deferred = false;
@@ -329,6 +378,7 @@ function render() {
   $("#app").innerHTML = (ui.phase === "boot" ? "" : header()) + main;
   document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { const v = kept[el.form.dataset.form + "." + el.name]; if (v !== undefined) el.value = v; });
   document.querySelectorAll("#app details summary").forEach(s => { if (open.has(s.textContent)) s.parentElement.open = true; });
+  TH.apply(ui.phase === "app" && state.pinHash && state.kids.length && ui.view === "kid" ? curKid().theme : null);
   $("#modal").innerHTML = ui.phase === "app" ? modalHTML() : "";
   const g = $("#gate-pin"); if (g && !g.disabled) g.focus();
 }
@@ -354,7 +404,7 @@ const ACT = {
   demo() { ui.msg = null; enterDemo(); },
   google() { return busy(() => B.google(state.lang)); },
   install() { if (installEvt) { installEvt.prompt(); installEvt = null; } },
-  pick(id) { ui.kid = id; },
+  pick(id) { ui.kid = id; ls.set(kidKey(), id); },
   gate() { ui.msg = null; ui.modal = { type: "gate" }; },
   kids() { ui.view = "kid"; },
   close() { ui.modal = null; ui.msg = null; },
@@ -392,6 +442,14 @@ const ACT = {
     if (G.act(g, what, val) === "wait") setTimeout(() => { if (ui.game === g && g.up.length === 2) { G.act(g, "unflip"); render(); } }, 900);
     creditGame();
   },
+  say(id) {
+    const [kind, key] = [id.slice(0, 1), id.slice(2)];
+    const x = kind === "r" ? state.rewards.find(r => r.id === key) : findTask(key);
+    if (x) speak(taskName(x));
+  },
+  theme() { ui.msg = null; ui.modal = { type: "theme" }; },
+  themePick(id) { const th = TH.THEMES.find(x => x.id === id), k = curKid(); if (!th || !k) return; k.theme = { id: th.id, ...pickColors(th) }; save(); },
+  themeReset() { const k = curKid(); if (k) { delete k.theme; save(); } },
   gamesToggle() { state.games.on = !state.games.on; save(); },
   gamesCap(n) { state.games.cap = Number(n); save(); }
 };
@@ -428,7 +486,7 @@ const FORM = {
   },
   async reauthPin(f) { await busy(async () => { await B.reauth(f.password); ui.modal = { type: "pinSet" }; }); },
   async delAccGo(f) { await deleteAll(f.password); },
-  kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const k = { id: uid(), name, age, avatar: f.avatar || AVATARS[0], xp: 0, stars: 0, seen: 1 }; state.kids.push(k); ui.kid = k.id; save(); },
+  kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const k = { id: uid(), name, age, avatar: f.avatar || AVATARS[0], xp: 0, stars: 0, seen: 1 }; state.kids.push(k); ui.kid = k.id; ls.set(kidKey(), k.id); save(); },
   task(f) { const title = f.title.trim(); if (!title) return; state.custom.push({ id: "u" + uid(), icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || 10, type: f.type, kid: f.kid }); save(); toast(t("saved")); },
   reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; state.rewards.push({ id: "u" + uid(), icon: "🎁", title, cost }); state.rewards.sort((a, b) => a.cost - b.cost); save(); toast(t("saved")); }
 };
