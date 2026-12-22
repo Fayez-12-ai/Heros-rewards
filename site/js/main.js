@@ -287,8 +287,8 @@ function taskRow(kid, x) {
     : st === "p" ? `<span class="state">⏳ ${t("waiting")}</span><button class="btn ghost small" data-act="unclaim" data-id="${e.id}">${t("undo")}</button>`
     : `<button class="btn ${x.type === "side" ? "grape" : "sun"}" data-act="claim" data-id="${x.id}">${t("done")}</button>`;
   return `<li class="task ${st === "a" ? "ok" : st === "p" ? "wait" : ""}"><span class="ico">${x.icon}</span>
-   <div><div class="ttl"><h3>${esc(taskName(x))}</h3>${sayBtn("t:" + x.id, taskName(x))}</div><div class="meta"><span class="pill c-${x.cat}">${t(x.cat)}</span><span class="pts">+${x.pts} ★</span></div></div>
-   <div class="act">${act}</div></li>`;
+   <div><h3>${esc(taskName(x))}</h3><div class="meta"><span class="pill c-${x.cat}">${t(x.cat)}</span><span class="pts">+${x.pts} ★</span></div></div>
+   <div class="act">${act}</div>${sayBtn("t:" + x.id, taskName(x))}</li>`;
 }
 function kidView() {
   const kid = curKid(), li = levelInfo(kid.xp), all = tasksFor(kid), main = all.filter(x => x.type === "main"), side = all.filter(x => x.type === "side");
