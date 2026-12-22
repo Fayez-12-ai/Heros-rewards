@@ -15,7 +15,7 @@ export const GT = {
     doneTitle: "Well done!", score: (a, b) => `${a} of ${b} correct`, earned: n => `+${n} stars`,
     capReached: "You collected all game stars for today. You can keep playing for fun!",
     again: "Play again", close: "Close", moves: n => `Moves: ${n}`, pairs: (a, b) => `Pairs: ${a} / ${b}`,
-    findPairs: "Find all the matching pairs", choose: "What is the best thing to do?" },
+    findPairs: "Find all the matching pairs", choose: "What is the best thing to do?", listen: "Listen", soundOn: "Turn sound on", soundOff: "Turn sound off" },
   ar: { corner: "ركن الألعاب", cornerSub: (a, b) => `${a} من ${b} نجمة من الألعاب اليوم`, cornerOff: "العب وتعلّم",
     math: "الأرقام", memory: "تطابق الذاكرة", pattern: "ماذا يأتي بعد؟", choices: "الاختيار الصحيح",
     q: (i, n) => `${i} / ${n}`, howMany: "كم عددها؟", next: "التالي", finish: "النتيجة",
@@ -23,7 +23,7 @@ export const GT = {
     doneTitle: "أحسنت!", score: (a, b) => `${a} من ${b} إجابات صحيحة`, earned: n => `+${n} نجمة`,
     capReached: "جمعت كل نجوم الألعاب لهذا اليوم. يمكنك اللعب للمتعة!",
     again: "العب مرة أخرى", close: "إغلاق", moves: n => `المحاولات: ${n}`, pairs: (a, b) => `الأزواج: ${a} / ${b}`,
-    findPairs: "اعثر على كل البطاقات المتشابهة", choose: "ما التصرف الأفضل؟" }
+    findPairs: "اعثر على كل البطاقات المتشابهة", choose: "ما التصرف الأفضل؟", listen: "استمع", soundOn: "تشغيل الصوت", soundOff: "كتم الصوت" }
 };
 
 /* ---------- helpers ---------- */
@@ -101,10 +101,11 @@ const SITUATIONS = [
   [["You made a mess in the kitchen.", "Clean it up", "Leave it for mum", "Say it wasn’t me"], ["أحدثت فوضى في المطبخ.", "أنظّفها", "أتركها لأمي", "أقول لست أنا"]]
 ];
 function choicesQueue(lang) {
-  return shuffle(SITUATIONS).slice(0, ROUNDS).map(s => {
-    const [q, ...opts] = s[lang === "ar" ? 1 : 0];
+  return shuffle(SITUATIONS.map((_, i) => i)).slice(0, ROUNDS).map(sid => {
+    const [q, ...opts] = SITUATIONS[sid][lang === "ar" ? 1 : 0];
     const order = shuffle([0, 1, 2]);
-    return { prompt: `<div class="situ">${q}</div>`, ask: "choose", options: order.map(i => opts[i]), answer: order.indexOf(0), text: true };
+    // sid/order let the app find the recorded voice for the situation and each option.
+    return { prompt: `<div class="situ">${q}</div>`, ask: "choose", options: order.map(i => opts[i]), answer: order.indexOf(0), text: true, sid, order };
   });
 }
 
@@ -144,11 +145,12 @@ export function act(g, what, val) {
 }
 
 /* ---------- views ---------- */
-export function view(g, lang, result) {
+export function view(g, lang, result, snd) {
   const L = GT[lang], meta = GAMES.find(x => x.id === g.id);
   const head = `<div class="ghead"><button class="btn small" data-act="gameClose">✕ ${L.close}</button>
     <h2>${meta.icon} ${L[g.id]}</h2>
-    <span class="gprog">${g.done ? "" : g.id === "memory" ? L.pairs(g.found, g.pairs) : L.q(g.i + 1, g.qs.length)}</span></div>`;
+    <span class="gprog">${g.done ? "" : g.id === "memory" ? L.pairs(g.found, g.pairs) : L.q(g.i + 1, g.qs.length)}</span>
+    ${snd ? `<button class="btn small" data-act="gmute" aria-pressed="${!snd.on}" aria-label="${snd.on ? L.soundOff : L.soundOn}" title="${snd.on ? L.soundOff : L.soundOn}">${snd.on ? "🔊" : "🔇"}</button>` : ""}</div>`;
   if (g.done) {
     const total = g.id === "memory" ? ROUNDS : g.qs.length;
     return `${head}<div class="gdone"><div class="bigstar">⭐</div><h2>${L.doneTitle}</h2>
@@ -164,10 +166,12 @@ export function view(g, lang, result) {
   }
   const q = g.qs[g.i], shown = g.picked !== null;
   const ask = q.ask ? L[q.ask] : g.id === "pattern" ? L.pattern : "";
-  return `${head}<div class="qbox">${ask ? `<p class="gask">${ask}</p>` : ""}${q.prompt}</div>
+  const voiced = snd && q.sid !== undefined, say = (id, label) => voiced ? `<button type="button" class="say" data-act="gsay" data-id="${id}" aria-label="${L.listen}: ${label}" title="${L.listen}">🔊</button>` : "";
+  return `${head}<div class="qbox">${ask ? `<p class="gask">${ask}</p>` : ""}${voiced ? `<div class="situ-row">${q.prompt}${say("q", L.listen)}</div>` : q.prompt}</div>
     <div class="opts ${q.text ? "text" : ""} ${q.emoji ? "emoji" : ""}">${q.options.map((o, i) => {
       const cls = shown ? (i === q.answer ? "right" : i === g.picked ? "wrong" : "dim") : "";
-      return `<button class="opt ${cls}" data-act="g" data-id="pick:${i}" ${shown ? "disabled" : ""}>${o}</button>`;
+      const btn = `<button class="opt ${cls}" data-act="g" data-id="pick:${i}" ${shown ? "disabled" : ""}>${o}</button>`;
+      return voiced ? `<div class="optrow">${btn}${say("o:" + i, o)}</div>` : btn;
     }).join("")}</div>
     ${shown ? `<p class="gfeed ${g.picked === q.answer ? "ok" : "bad"}" role="status">${g.picked === q.answer ? L.great[g.cheer || 0] : L.oops}</p>
       <button class="btn sun wide" data-act="g" data-id="next:0">${g.i + 1 < g.qs.length ? L.next : L.finish}</button>` : ""}`;

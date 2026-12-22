@@ -154,6 +154,36 @@ function speak(text) {
   } catch (e) { toast(t("noVoice")); }
 }
 
+/* ---------- recorded game voices (Good choices) ---------- */
+const MUTE_KEY = "kr-game-mute";
+const voice = {
+  muted: ls.get(MUTE_KEY) === "1", el: null, queue: [],
+  url: name => `audio/choices/${state.lang}/${name}.mp3`,
+  cur() { const g = ui.game; return g && g.id === "choices" && !g.done ? g.qs[g.i] : null; },
+  play(names) {
+    this.stop(); if (this.muted || typeof Audio === "undefined") return;
+    this.queue = names.slice();
+    if (!this.el) { this.el = new Audio(); this.el.addEventListener("ended", () => this.next()); this.el.addEventListener("error", () => this.next()); }
+    this.next();
+  },
+  next() {
+    const n = this.queue.shift(); if (!n || !this.el) return;
+    this.el.src = this.url(n);
+    const p = this.el.play(); if (p && p.catch) p.catch(() => {});
+  },
+  stop() { this.queue = []; if (this.el) { this.el.pause(); this.el.removeAttribute("src"); } if (synth) synth.cancel(); },
+  sid: q => "s" + String(q.sid + 1).padStart(2, "0"),
+  question() { const q = this.cur(); if (q && q.sid !== undefined) this.play([this.sid(q) + "-q", "ask"]); },
+  feedback() { const g = ui.game, q = this.cur(); if (q && q.sid !== undefined) this.play([g.picked === q.answer ? "g" + (g.cheer || 0) : "oops"]); },
+  say(id) {
+    const q = this.cur(); if (!q || q.sid === undefined) return;
+    if (this.muted) { this.muted = false; ls.set(MUTE_KEY, ""); }   // tapping 🔊 means the child wants to hear it
+    if (id === "q") return this.play([this.sid(q) + "-q"]);
+    const i = Number(id.split(":")[1]); if (q.order[i] === undefined) return;
+    this.play([this.sid(q) + "-" + "abc"[q.order[i]]]);
+  }
+};
+
 /* ---------- colour themes ---------- */
 const pickColors = th => Object.fromEntries(TH.KEYS.map(k => [k, th[k]]));
 function themePanel() {
@@ -331,7 +361,7 @@ function parentView() {
    <p><a href="privacy.html">${t("privacy")}</a> · <span class="muted">v${APP_VERSION}</span></p></section>`;
 }
 function modalHTML() {
-  if (ui.game) return `<div class="gwrap" role="dialog" aria-modal="true"><div class="gin">${G.view(ui.game, state.lang, ui.gameRes || {})}</div></div>`;
+  if (ui.game) return `<div class="gwrap" role="dialog" aria-modal="true"><div class="gin">${G.view(ui.game, state.lang, ui.gameRes || {}, ui.game.id === "choices" ? { on: !voice.muted } : null)}</div></div>`;
   let m = ui.modal;
   if (!m && ui.phase === "app" && ui.view === "kid" && state.kids.length) { const k = curKid(), l = levelInfo(k.xp).l; if (l > (k.seen || 1)) m = { type: "up", level: l }; }
   if (!m) return "";
@@ -434,14 +464,18 @@ const ACT = {
   toggleTask(id) { state.hidden = state.hidden.includes(id) ? state.hidden.filter(x => x !== id) : state.hidden.concat(id); save(); },
   delTask(id) { state.custom = state.custom.filter(c => c.id !== id); state.log = state.log.filter(e => !(e.t === id && e.s === "p")); save(); },
   delReward(id) { state.rewards = state.rewards.filter(r => r.id !== id); save(); },
-  gameStart(id) { ui.game = G.newGame(id, curKid().age, state.lang); ui.gameRes = null; },
-  gameAgain() { ui.game = G.newGame(ui.game.id, curKid().age, state.lang); ui.gameRes = null; },
-  gameClose() { ui.game = null; ui.gameRes = null; },
+  gameStart(id) { ui.game = G.newGame(id, curKid().age, state.lang); ui.gameRes = null; voice.question(); },
+  gameAgain() { ui.game = G.newGame(ui.game.id, curKid().age, state.lang); ui.gameRes = null; voice.question(); },
+  gameClose() { ui.game = null; ui.gameRes = null; voice.stop(); },
   g(id) {
-    const [what, val] = id.split(":"), g = ui.game;
+    const [what, val] = id.split(":"), g = ui.game, before = g.picked;
     if (G.act(g, what, val) === "wait") setTimeout(() => { if (ui.game === g && g.up.length === 2) { G.act(g, "unflip"); render(); } }, 900);
+    if (what === "pick" && before === null && g.picked !== null) voice.feedback();
+    if (what === "next") { if (g.done) voice.stop(); else voice.question(); }
     creditGame();
   },
+  gsay(id) { voice.say(id); },
+  gmute() { voice.muted = !voice.muted; ls.set(MUTE_KEY, voice.muted ? "1" : ""); if (voice.muted) voice.stop(); else voice.question(); },
   say(id) {
     const [kind, key] = [id.slice(0, 1), id.slice(2)];
     const x = kind === "r" ? state.rewards.find(r => r.id === key) : findTask(key);
