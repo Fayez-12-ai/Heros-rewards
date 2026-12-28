@@ -117,7 +117,7 @@ const rankAt = l => { const r = RANKS.find(x => x[0] === l); return r ? (state.l
 const kidById = id => state.kids.find(k => k.id === id);
 const curKid = () => kidById(ui.kid) || state.kids[0];
 function tasksFor(kid, all) {
-  const age = Math.min(12, Math.max(3, kid.age));      // older children keep the oldest group's tasks
+  const age = Math.min(12, Math.max(3, kid.age));      // younger and older children get the nearest group's tasks
   const cat = CATALOG.map(built).filter(c => (c.kid && c.kid !== "all" ? c.kid === kid.id : age >= c.lo && age <= c.hi) && (all || !state.hidden.includes(c.id)));
   return cat.concat(state.custom.filter(c => c.kid === "all" || c.kid === kid.id));
 }
@@ -328,15 +328,13 @@ function taskForm(x) {
     <label>${t("forWho")}<select name="kid"><option value="all">${t(base ? "everyAge" : "everyone")}</option>${opt(state.kids, k => `<option value="${k.id}" ${sel(k.id === v.kid)}>${esc(k.name)}</option>`)}</select></label>
     <button class="btn sun" type="submit">${t(x ? "save" : "add")}</button>${x ? `<button class="btn" type="button" data-act="editTask" data-id="">${t("cancel")}</button>` : ""}${base && x.edited ? `<button class="btn" type="button" data-act="resetTask" data-id="${esc(x.id)}">${t("original")}</button>` : ""}</form>`;
 }
-const MIN_AGE = 3;                                  // 3 and up, no upper limit (100 only catches a mistyped year)
-const yearsAgo = n => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return dkey(d); };
 /* Add a child, or edit one (x). Stars, level and history are never touched here. */
 function kidForm(x) {
   const sel = x ? x.avatar : AVATARS[0], faces = AVATARS.includes(sel) ? AVATARS : [sel, ...AVATARS];
   return `<form class="form" data-form="${x ? "kidEdit" : "kid"}" ${x ? `data-key="${esc(x.id)}"` : ""}>
    ${x ? `<input type="hidden" name="id" value="${esc(x.id)}">` : ""}
    <label>${t("name")}<input name="name" required maxlength="20" autocomplete="off" value="${esc(x ? x.name : "")}"></label>
-   <label>${t("born")}<input name="born" type="date" max="${yearsAgo(MIN_AGE)}" ${x && !x.born ? "" : "required"} value="${esc(x ? x.born : "")}"></label>
+   <label>${t("born")}<input name="born" type="date" max="${today()}" ${x && !x.born ? "" : "required"} value="${esc(x ? x.born : "")}"></label>
    ${x && !x.born ? `<p class="muted">${t("bornHint")(x.age)}</p>` : ""}
    <div class="pick" role="radiogroup" aria-label="${t("avatar")}">${faces.map(a => `<label><input type="radio" name="avatar" value="${esc(a)}" ${a === sel ? "checked" : ""}><span>${esc(a)}</span></label>`).join("")}</div>
    <button class="btn sun" type="submit">${t(x ? "save" : "addChild")}</button>${x ? `<button class="btn" type="button" data-act="editKid" data-id="">${t("cancel")}</button>` : ""}</form>`;
@@ -345,7 +343,8 @@ function kidForm(x) {
 function kidFields(f, old) {
   const name = f.name.trim(), born = f.born || "", age = born ? S.ageOn(born, today()) : old ? old.age : NaN;
   if (!name) return null;
-  if (!(age >= MIN_AGE && age < 100) && !(old && old.born === born)) { toast(t("bornBad")); return null; }
+  // Any age is welcome: this only catches a future date or a mistyped year.
+  if (!(age >= 0 && age < 100) && !(old && old.born === born)) { toast(t("bornBad")); return null; }
   return { name, age, ...(born ? { born } : {}), avatar: AVATARS.includes(f.avatar) ? f.avatar : old ? old.avatar : AVATARS[0] };
 }
 function rewardForm(x) {

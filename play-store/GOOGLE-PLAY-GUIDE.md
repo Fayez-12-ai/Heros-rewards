@@ -30,7 +30,7 @@ Play Console → **Create app**
 
 **Full description:**
 ```
-مكافآت الأبطال تطبيق تربوي يساعد الوالدين على غرس العادات الحسنة والأخلاق الطيبة في أطفالهم من عمر 3 إلى 12 سنة، بطريقة ممتعة يحبها الأطفال.
+مكافآت الأبطال تطبيق تربوي يساعد الوالدين على غرس العادات الحسنة والأخلاق الطيبة في أطفالهم، بطريقة ممتعة يحبها الأطفال.
 
 ⭐ مهام يومية مناسبة لعمر كل طفل: الصلاة، القراءة، ترتيب الغرفة، الصدق، مساعدة الأسرة وغيرها.
 🎯 مهام جانبية أسبوعية بنقاط إضافية.
@@ -53,7 +53,7 @@ Daily missions, levels and rewards that build good habits and morals in kids
 
 **Full description:**
 ```
-Kids Rewards helps parents build good habits and strong morals in children aged 3 to 12, in a fun way kids love.
+Kids Rewards helps parents build good habits and strong morals in children, in a fun way kids love.
 
 ⭐ Age-appropriate daily missions: prayer, reading, tidying up, honesty, helping the family and more.
 🎯 Weekly side quests for bonus points.

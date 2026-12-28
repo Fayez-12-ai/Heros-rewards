@@ -1,6 +1,6 @@
 # مكافآت الأبطال · Kids Rewards
 
-A bilingual (Arabic / English) installable web app (PWA) that helps parents build good habits and morals in children aged 3–12: daily missions, side quests, levels 1–100, streaks, a reward shop, and a PIN-protected parents' area.
+A bilingual (Arabic / English) installable web app (PWA) that helps parents build good habits and morals in children: daily missions, side quests, levels 1–100, streaks, a reward shop, and a PIN-protected parents' area.
 
 - **Accounts:** email + password sign-up/sign-in, password reset, Google sign-in (Firebase Authentication).
 - **Private data:** each family's data lives in `families/{uid}` in Firestore and only that account can read or write it (`firestore.rules`).
