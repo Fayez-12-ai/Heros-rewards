@@ -44,33 +44,48 @@ function save() {
   ls.set(LANG_KEY, state.lang);
   if (!user) return;
   if (user.demo) { ls.set(DEMO_KEY, JSON.stringify(state)); return; }
+  if (ui.phase !== "app") return;                // never write before the family's data has arrived
   B.saveFamily(user.uid, JSON.parse(JSON.stringify(state))).catch(e => {
     ui.note = e && e.code === "permission-denied" ? "denied" : "offline"; render();
   });
 }
 
 /* ---------- sessions ---------- */
+const LOAD_WAIT = 15000;
+let loadTimer = null;
+/* The family could not be read: show it, and keep saving switched off (save() only works in phase "app"). */
+function loadFailed(code) {
+  clearTimeout(loadTimer);
+  ui.loadErr = code === "permission-denied" ? "denied" : "offline";
+  ui.phase = "loadfail"; ui.view = "kid"; ui.modal = null; ui.game = null; voice.stop(); render();
+}
 function startFamily() {
-  ui.phase = "loading"; ui.view = "kid"; ui.modal = null; ui.kid = ls.get(kidKey()); render();
+  if (unsub) { unsub(); unsub = null; }
+  clearTimeout(loadTimer);
+  ui.note = ""; ui.phase = "loading"; ui.view = "kid"; ui.modal = null; ui.kid = ls.get(kidKey()); render();
   if (user.demo) {
     let saved = null; try { saved = JSON.parse(ls.get(DEMO_KEY)); } catch (e) {}
     const lang = state.lang; state = normalize(saved || { lang }); state.lang = lang;
     ui.phase = "app"; render(); return;
   }
+  loadTimer = setTimeout(() => { if (ui.phase === "loading") loadFailed("timeout"); }, LOAD_WAIT);
   unsub = B.watchFamily(user.uid, (data, meta) => {
     if (meta.hasPendingWrites) return;
     if (!data) {
       if (meta.fromCache) return;                 // wait for the server before deciding the family is new
+      clearTimeout(loadTimer);
       if (ui.phase !== "app") { const lang = state.lang; state = defaults(); state.lang = lang; ui.phase = "app"; save(); render(); }
       return;
     }
+    clearTimeout(loadTimer);
     const inc = normalize(data);
     if (ui.phase === "app" && JSON.stringify(inc) === JSON.stringify(state)) return;
     state = inc; ls.set(LANG_KEY, state.lang);
     if (ui.phase !== "app") { ui.phase = "app"; render(); } else safeRender();
-  }, err => { ui.note = err && err.code === "permission-denied" ? "denied" : "offline"; ui.phase = "app"; render(); });
+  }, err => { unsub = null; loadFailed(err && err.code); });
 }
 function stopFamily() {
+  clearTimeout(loadTimer);
   if (unsub) { unsub(); unsub = null; }
   const lang = state.lang; state = defaults(); state.lang = lang;
   Object.assign(ui, { view: "kid", kid: null, modal: null, note: "", fails: 0, lockUntil: 0, authTab: "in" });
@@ -399,6 +414,10 @@ function render() {
   if (ui.phase === "boot") main = `<p class="splash">★</p>`;
   else if (ui.phase === "auth") main = authView();
   else if (ui.phase === "loading") main = `<p class="splash">★<br><small>${t("loading")}</small></p>`;
+  else if (ui.phase === "loadfail") main = `<section class="card center" role="alert"><p class="splash" aria-hidden="true">☁️</p><h1 class="h-xl">${t("loadFail")}</h1>
+    <p>${t(ui.loadErr === "denied" ? "loadFailDenied" : "loadFailSub")}</p>
+    <p><button class="btn sun" data-act="retryLoad">${t("retry")}</button></p>
+    <p><button class="btn ghost small" data-act="signOut">${t("signOut")}</button></p></section>`;
   else if (!state.pinHash || !state.kids.length) { ui.view = "kid"; main = onboarding(); }
   else main = ui.view === "parent" ? parentView() : kidView();
   // Keep what the user has typed (and open <details>) when the page redraws.
@@ -446,6 +465,7 @@ const ACT = {
   reauthPin() { return busy(async () => { await B.reauth(); ui.modal = { type: "pinSet" }; }); },
   changePin() { ui.msg = null; ui.modal = { type: "pinSet" }; },
   signOut() { return leave(); },
+  retryLoad() { startFamily(); },
   delAcc() { ui.msg = null; ui.modal = { type: "delAcc" }; },
   delDemo() { ls.del(DEMO_KEY); ui.modal = null; return leave(); },
   delAccGo() { return deleteAll(); },

@@ -44,7 +44,8 @@ en:{brand:"Kids Rewards",listen:n=>`Listen: ${n}`,noVoice:"Sorry, read-aloud is 
  deleteAcc:"Delete account",deleteAsk:"This permanently deletes your account, your children and all progress. It cannot be undone.",
  deleteDemoAsk:"This clears all demo data on this device.",deleteForever:"Delete forever",
  privacy:"Privacy policy",install:"Install app",iosInstall:"To install on iPhone: tap Share, then “Add to Home Screen”.",
- loading:"Loading your family…",
+ loading:"Loading your family…",loadFail:"Could not load your data",retry:"Try again",
+ loadFailSub:"Your family’s data is safe. Check your internet connection, then try again.",loadFailDenied:"Your family’s data is safe, but the server refused the request. Try again in a little while.",
  gamesSet:"Mini games",gamesSetSub:"learning games that earn extra stars",gamesOn:"Show the game corner",gamesCap:"Daily limit of game stars",noStars:"No stars"},
 ar:{brand:"مكافآت الأبطال",listen:n=>`استمع: ${n}`,noVoice:"عذرًا، القراءة الصوتية غير مدعومة في هذا المتصفح.",noVoiceLang:"لا يوجد صوت عربي في هذا الجهاز، قد تُقرأ بصوت مختلف.",themeBtn:"ألواني",themeTitle:"ألواني",themeFor:n=>`اختر الألوان التي يحبها ${n}`,themeReady:"ثيمات جاهزة",themeCustom:"ألوان على ذوقك",themeReset:"رجوع للافتراضي",themeDone:"تم",c_primary:"الرئيسي",c_accent:"التمييز",c_bg:"الخلفية",c_card:"البطاقات",c_text:"النص",langBtn:"English",parents:"الوالدان",backKids:"العودة للأطفال",level:"المستوى",
  stars:"نجمة",streak:"يوم متتالٍ",toNext:(a,b)=>`${a} من ${b} نقطة للمستوى التالي`,top:"وصلت إلى أعلى مستوى!",
@@ -89,7 +90,8 @@ ar:{brand:"مكافآت الأبطال",listen:n=>`استمع: ${n}`,noVoice:"ع
  deleteAcc:"حذف الحساب",deleteAsk:"سيُحذف حسابك وأطفالك وكل التقدم نهائيًا، ولا يمكن التراجع.",
  deleteDemoAsk:"سيتم مسح كل بيانات التجربة من هذا الجهاز.",deleteForever:"حذف نهائي",
  privacy:"سياسة الخصوصية",install:"تثبيت التطبيق",iosInstall:"للتثبيت على iPhone: اضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية».",
- loading:"جارٍ تحميل بيانات أسرتك…",
+ loading:"جارٍ تحميل بيانات أسرتك…",loadFail:"تعذّر التحميل",retry:"إعادة المحاولة",
+ loadFailSub:"بيانات أسرتك محفوظة. تحقق من اتصال الإنترنت ثم حاول مرة أخرى.",loadFailDenied:"بيانات أسرتك محفوظة، لكن الخادم رفض الطلب. حاول مرة أخرى بعد قليل.",
  gamesSet:"الألعاب المصغّرة",gamesSetSub:"ألعاب تعليمية تمنح نجومًا إضافية",gamesOn:"إظهار ركن الألعاب",gamesCap:"الحد اليومي لنجوم الألعاب",noStars:"بدون نجوم"}
 };
 export const RANKS=[[1,"Seedling","برعم"],[10,"Explorer","مستكشف"],[20,"Helper","معاون"],[30,"Star","نجم"],[40,"Hero","بطل"],[50,"Knight","فارس"],[60,"Captain","قائد"],[70,"Sage","حكيم"],[80,"Master","خبير"],[90,"Legend","أسطورة"],[100,"Crown Holder","صاحب التاج"]];
