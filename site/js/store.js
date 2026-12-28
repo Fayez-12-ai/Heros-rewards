@@ -1,15 +1,19 @@
 /* How a family is stored (v3) and how it becomes the `state` the screens use. Pure functions, no DOM, no Firebase.
 
    Every action writes only its own small fields, so two phones never overwrite each other:
-     kids.<id>     {name, born?, age, avatar, theme?, seen, base:{xp, stars}}      (deleted: {gone:true})
+     kids.<id>     {name, born?, age, avatar, theme?, seen, base:{xp, stars, c}, run?:{end, n}}   (deleted: {gone:true})
      log.<entry>   "kid|task|period|day|points|category"                    (what was claimed)
      ok.<entry>    stars given          -> approved. Approval always wins.
      off.<entry>   true                 -> withdrawn or not accepted
-     redeem.<id>   {k, title, cost, day, given}
+     redeem.<id>   {k, title, cost, day, given, ask?, ok?, no?}
+                   ask: needs a parent's yes (from 1.5). ok: accepted. no: refused, so its stars are back. Accepting wins over refusing.
      custom.<id>, rewards.<id>, hidden.<task>, games, lang, pinHash, pinReset
    A family's change to a built-in task is kept as custom.<built-in id> with `name` (only if renamed) instead of `title`:
    versions before 1.4 skip entries without a title, so they go on showing the original.
    Stars and XP are never stored as a running total: they are base + approved entries - spending.
+   base.c is the level curve the child is on: 2 = the harder one from 1.5. base without it is on the first curve until compactOps()
+   moves it, which keeps the stars exactly and may lower the level.
+   run = days in a row that ended on `end`, kept because the log itself only goes back KEEP_DAYS.
    A claim's id is made from kid + task + period, so the same task on two phones is one entry.
    Entries are short strings (not maps) because Firestore indexes every nested field and caps that per document. */
 import { CATS, AVATARS, CATALOG, defaults } from "./content.js";
@@ -24,10 +28,28 @@ const isMap = v => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v, d = 0) => Number.isFinite(v) ? v : d;
 const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
 
-export const needFor = l => 40 + 6 * (l - 1);
-export function levelInfo(xp) { let l = 1, rem = xp; while (l < 100) { const n = needFor(l); if (rem < n) return { l, rem, need: n }; rem -= n; l++; } return { l: 100, rem: 0, need: 0 }; }
+const CURVE = 2;
+/* Points needed to finish level l. Level 100 takes 106,920 points in all (33,066 on the first curve). */
+export const needFor = (l, c = CURVE) => c === 1 ? 40 + 6 * (l - 1) : 100 + 20 * (l - 1);
+export function levelInfo(xp, c = CURVE) { let l = 1, rem = xp; while (l < 100) { const n = needFor(l, c); if (rem < n) return { l, rem, need: n }; rem -= n; l++; } return { l: 100, rem: 0, need: 0 }; }
 /* 10 bonus stars for every level gained between two XP totals */
-const levelStars = (from, to) => 10 * (levelInfo(to).l - levelInfo(from).l);
+const levelStars = (from, to, c) => 10 * (levelInfo(to, c).l - levelInfo(from, c).l);
+const curveOf = base => base && base.c === CURVE ? CURVE : 1;
+export const levelOf = kid => levelInfo(kid.xp, kid.c);
+
+/* ---------- days in a row ---------- */
+const dayBefore = day => { const d = new Date(day + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+const counts = e => !e.t.startsWith("game:");
+/* Days in a row up to and including `day`, continuing into the stored run */
+function rowOfDays(days, run, day) {
+  let n = 0;
+  for (;;) { if (run && run.end === day) return n + run.n; if (!days.has(day)) return n; n++; day = dayBefore(day); }
+}
+export function streakOf(kid, log, today) {
+  const days = new Set(log.filter(e => e.k === kid.id && e.s === "a" && counts(e)).map(e => e.day));
+  return rowOfDays(days, kid.run, today) || rowOfDays(days, kid.run, dayBefore(today));      // today may still be open
+}
+const cleanRun = r => isMap(r) && /^\d{4}-\d\d-\d\d$/.test(r.end || "") && r.n > 0 ? { end: r.end, n: Math.floor(num(r.n)) } : null;
 
 export const claimId = (kid, task, period) => `${kid}_${task}_${period}`;
 export const packEntry = e => [e.k, e.t, e.d, e.day, e.p, e.c].join("|");
@@ -69,14 +91,14 @@ export function view(raw, day = localDay()) {
     else if (raw.off[id] !== true) log.push({ ...e, id, s: "p" });
   }
   log.sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : a.id < b.id ? -1 : 1);
-  const redeem = items(raw.redeem, r => typeof r.k === "string" && Number.isFinite(r.cost)).map(r => ({ id: r.id, k: r.k, title: str(r.title, 80), cost: r.cost, day: str(r.day, 10), given: r.given === true }));
+  const redeem = items(raw.redeem, r => typeof r.k === "string" && Number.isFinite(r.cost)).map(r => ({ id: r.id, k: r.k, title: str(r.title, 80), cost: r.cost, day: str(r.day, 10), given: r.given === true, s: r.given === true || r.ok === true || r.ask !== true ? "ok" : r.no === true ? "no" : "ask" }));
   const got = {}, spent = {};
   log.forEach(e => { if (e.s === "a") got[e.k] = (got[e.k] || 0) + e.p; });
-  redeem.forEach(r => { spent[r.k] = (spent[r.k] || 0) + r.cost; });
+  redeem.forEach(r => { if (r.s !== "no") spent[r.k] = (spent[r.k] || 0) + r.cost; });
   const kids = items(raw.kids, k => typeof k.name === "string" && k.name && Number.isFinite(k.age)).map(k => {
-    const b = isMap(k.base) ? k.base : {}, x0 = num(b.xp), s0 = num(b.stars), g = got[k.id] || 0, xp = x0 + g;
+    const b = isMap(k.base) ? k.base : {}, x0 = num(b.xp), s0 = num(b.stars), g = got[k.id] || 0, xp = x0 + g, c = curveOf(b);
     const now = ageOn(k.born, day), ok = now >= 0 && now < 100;
-    const kid = { id: k.id, name: k.name.slice(0, 40), age: ok ? now : k.age, born: ok ? k.born : "", avatar: str(k.avatar, 16) || AVATARS[0], seen: num(k.seen, 1), xp, stars: s0 + g + levelStars(x0, xp) - (spent[k.id] || 0) };
+    const kid = { id: k.id, name: k.name.slice(0, 40), age: ok ? now : k.age, born: ok ? k.born : "", avatar: str(k.avatar, 16) || AVATARS[0], seen: num(k.seen, 1), xp, c, run: cleanRun(k.run), stars: s0 + g + levelStars(x0, xp, c) - (spent[k.id] || 0) };
     if (validTheme(k.theme)) kid.theme = { ...k.theme };
     return kid;
   });
@@ -124,8 +146,8 @@ export function fromLegacy(old, lang, at) {
   });
   kids.forEach(k => {
     // Choose the base so that base + entries - spending gives exactly the totals the family has today.
-    const g = got[k.id] || 0, x0 = num(k.xp) - g, stars = num(k.stars) - g - levelStars(x0, num(k.xp)) + (spent[k.id] || 0);
-    raw.kids[k.id] = { name: String(k.name || "?"), age: num(k.age, 6), avatar: k.avatar || AVATARS[0], seen: num(k.seen, 1), base: { xp: x0, stars } };
+    const g = got[k.id] || 0, x0 = num(k.xp) - g, stars = num(k.stars) - g - levelStars(x0, num(k.xp), CURVE) + (spent[k.id] || 0);
+    raw.kids[k.id] = { name: String(k.name || "?"), age: num(k.age, 6), avatar: k.avatar || AVATARS[0], seen: levelInfo(num(k.xp)).l, base: { xp: x0, stars, c: CURVE } };
     if (validTheme(k.theme)) raw.kids[k.id].theme = { ...k.theme };
   });
   return raw;
@@ -145,20 +167,26 @@ export function importOps(raw, old, at, cut) {
   ops.push([["legacy"], at]);
   return ops;
 }
-/* Fold entries older than `cut` into each child's base. Must run in a transaction so it happens once. */
+/* Fold entries older than `cut` into each child's base and run, and move children to the current level curve. Must run in a transaction so it happens once. */
 export function compactOps(raw, cut) {
-  const ops = [], xp = {}, spent = {}, drop = (m, id) => { if (id in raw[m]) ops.push([[m, id], DEL]); };
+  const ops = [], xp = {}, spent = {}, days = {}, drop = (m, id) => { if (id in raw[m]) ops.push([[m, id], DEL]); };
   for (const id of new Set([...Object.keys(raw.log), ...Object.keys(raw.ok), ...Object.keys(raw.off)])) {
     const e = unpack(raw.log[id]), done = Number.isFinite(raw.ok[id]);
     if (e && (e.day >= cut || (!done && raw.off[id] !== true))) continue;      // recent, or still waiting for a parent
-    if (e && done) xp[e.k] = (xp[e.k] || 0) + raw.ok[id];
+    if (e && done) { xp[e.k] = (xp[e.k] || 0) + raw.ok[id]; if (counts(e)) (days[e.k] = days[e.k] || new Set()).add(e.day); }
     ["log", "ok", "off"].forEach(m => drop(m, id));
   }
-  for (const id in raw.redeem) { const r = raw.redeem[id]; if (isMap(r) && r.given && r.day < cut) { spent[r.k] = (spent[r.k] || 0) + num(r.cost); drop("redeem", id); } }
-  for (const id of new Set([...Object.keys(xp), ...Object.keys(spent)])) {
-    const k = raw.kids[id]; if (!k || k.gone) continue;
-    const b = k.base || {}, x0 = num(b.xp), x1 = x0 + (xp[id] || 0);
-    ops.push([["kids", id, "base"], { xp: x1, stars: num(b.stars) + (xp[id] || 0) + levelStars(x0, x1) - (spent[id] || 0) }]);
+  for (const id in raw.redeem) { const r = raw.redeem[id]; if (isMap(r) && r.given && r.day < cut) { spent[r.k] = (spent[r.k] || 0) + num(r.cost); drop("redeem", id); }
+    else if (isMap(r) && r.no === true && !r.ok && !r.given && r.day < cut) drop("redeem", id); }
+  const now = Object.fromEntries(view(raw).kids.map(k => [k.id, k.xp])), last = cut > "0001" ? dayBefore(cut) : "";
+  for (const id in raw.kids) {
+    const k = raw.kids[id]; if (!isMap(k) || k.gone || !(id in now)) continue;
+    const b = isMap(k.base) ? k.base : {}, c = curveOf(b), x0 = num(b.xp), x1 = x0 + (xp[id] || 0);
+    if (days[id]) { const n = rowOfDays(days[id], cleanRun(k.run), last); if (n) ops.push([["kids", id, "run"], { end: last, n }]); }
+    if (c === CURVE && !(id in xp) && !(id in spent)) continue;
+    let stars = num(b.stars) + (xp[id] || 0) + levelStars(x0, x1, c) - (spent[id] || 0);
+    if (c !== CURVE) { stars += levelStars(x1, now[id], c) - levelStars(x1, now[id], CURVE); ops.push([["kids", id, "seen"], levelInfo(now[id]).l]); }
+    ops.push([["kids", id, "base"], { xp: x1, stars, c: CURVE }]);
   }
   return ops;
 }
@@ -170,7 +198,8 @@ export function toBackup(raw) {
 }
 export function backupOps(file) {
   if (!isMap(file) || file.app !== "kids-rewards" || file.v !== 3 || !isMap(file.data) || !isMap(file.data.kids)) return null;
-  const raw = clean(file.data);
+  let raw = clean(file.data);
   if (!view(raw).kids.length) return null;
+  raw = applyOps(raw, compactOps(raw, "0000-00-00"));       // a file from before 1.5: only moves the levels
   return [...MAPS, "games"].map(m => [[m], raw[m]]);
 }

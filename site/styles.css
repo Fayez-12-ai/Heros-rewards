@@ -245,3 +245,6 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .form input[type=date]{min-height:42px;-webkit-appearance:none;appearance:none;text-align:start;font:inherit}
 .acts{display:flex;gap:8px;flex:none}
 .row .grow:has(+.acts){min-width:110px}
+.asks{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+.asks li{border:var(--edge);border-radius:12px;padding:8px 12px;background:var(--hr-card);font-size:.92rem}
+.asks strong{display:block}

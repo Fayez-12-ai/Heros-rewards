@@ -6,7 +6,7 @@ import * as S from "../site/js/store.js";
 
 const day = n => { const d = new Date(Date.UTC(2026, 11, 28)); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 /* The old app's own arithmetic, to compare against */
-const oldAward = (k, p) => { const a = S.levelInfo(k.xp).l; k.xp += p; k.stars += p; const b = S.levelInfo(k.xp).l; if (b > a) k.stars += 10 * (b - a); };
+const oldAward = (k, p, c = 1) => { const a = S.levelInfo(k.xp, c).l; k.xp += p; k.stars += p; const b = S.levelInfo(k.xp, c).l; if (b > a) k.stars += 10 * (b - a); };
 let seed = 7; const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
 function oldFamily(kidsN = 3) {
   const old = { v: 2, lang: "ar", pinHash: "a".repeat(64), games: { on: true, cap: 30 }, hidden: ["b1"], custom: [{ id: "u1", icon: "⭐", title: "قطة", cat: "social", pts: 10, type: "main", kid: "all" }], rewards: [{ id: "r1", icon: "📱", en: "x", ar: "س", cost: 60 }], kids: [], log: [], redeem: [] };
@@ -26,11 +26,11 @@ test("moving the old data keeps every star, XP and entry", () => {
   assert.equal(v.log.length, old.log.length); assert.equal(v.redeem.length, old.redeem.length);
   assert.equal(v.custom.length, 1); assert.deepEqual(v.hidden, ["b1"]); assert.equal(v.pinHash, old.pinHash);
 });
-test("awards match the old arithmetic, including level-up stars", () => {
-  const k = { xp: 0, stars: 0 }; let raw = S.fresh("ar"); raw.kids.a = { name: "A", age: 7, avatar: "🦁", base: { xp: 0, stars: 0 } };
-  for (let i = 0; i < 300; i++) { const p = 5 + rnd(45); oldAward(k, p); raw = S.applyOps(raw, [[["log", "e" + i], S.packEntry({ k: "a", t: "b1", d: day(1), day: day(1), p, c: "smart" })], [["ok", "e" + i], p]]); }
+test("awards include level-up stars, on both curves", () => { for (const c of [1, 2]) {
+  const k = { xp: 0, stars: 0 }; let raw = S.fresh("ar"); raw.kids.a = { name: "A", age: 7, avatar: "🦁", base: { xp: 0, stars: 0, c } };
+  for (let i = 0; i < 300; i++) { const p = 5 + rnd(45); oldAward(k, p, c); raw = S.applyOps(raw, [[["log", "e" + i], S.packEntry({ k: "a", t: "b1", d: day(1), day: day(1), p, c: "smart" })], [["ok", "e" + i], p]]); }
   assert.deepEqual(totals(raw), [["a", k.stars, k.xp]]);
-});
+} });
 test("the same approval applied twice counts once, and approval beats withdrawal", () => {
   let raw = S.fromLegacy(oldFamily(1), "ar", 5); const e = S.view(raw).log.find(x => x.s === "p"), ok = [[["ok", e.id], e.p]];
   const once = totals(S.applyOps(raw, ok));
@@ -81,4 +81,32 @@ test("a changed built-in task: applied here, invisible to 1.3, original can come
 test("broken data does not break the screens", () => {
   assert.doesNotThrow(() => S.view(S.clean({ kids: { a: null, b: { name: 5 }, "<img>": { name: "x", age: 3 } }, log: { a: 5, b: "x|y" }, ok: { zz: 5 }, redeem: [], games: "x" })));
   assert.equal(S.view(S.clean({ kids: { "<img>": { name: "x", age: 3 } } })).kids.length, 0);
+});
+test("moving to the harder levels: same stars and XP, once, whatever is folded", () => {
+  assert.equal(Array.from({ length: 99 }, (_, i) => S.needFor(i + 1)).reduce((a, b) => a + b), 106920);
+  const raw = S.fresh("ar"); raw.kids.a = { name: "A", age: 7, seen: 30, base: { xp: 3000, stars: 500 } };
+  for (let i = 0; i < 60; i++) { raw.log["e" + i] = S.packEntry({ k: "a", t: "b1", d: day(i), day: day(i), p: 15, c: "smart" }); raw.ok["e" + i] = 15; }
+  raw.redeem.r = { k: "a", title: "x", cost: 70, day: day(50), given: true };
+  const [k] = S.view(raw).kids, was = S.levelOf(k).l;
+  for (const cut of [day(45), day(10), "0000-00-00"]) {
+    const ops = S.compactOps(raw, cut), paths = ops.map(o => o[0].join()); assert.equal(new Set(paths).size, paths.length);
+    const out = S.applyOps(raw, ops), [n] = S.view(out).kids;
+    assert.deepEqual([n.stars, n.xp], [k.stars, k.xp]); assert.ok(S.levelOf(n).l < was); assert.equal(n.seen, S.levelOf(n).l); assert.deepEqual(S.compactOps(out, cut), []);
+  }
+});
+test("days in a row go on past the 45 days the log keeps", () => {
+  let raw = S.fresh("ar"); raw.kids.a = { name: "A", age: 7, base: { xp: 0, stars: 0, c: 2 } }; let n = 0;
+  const did = i => { raw.log["d" + i] = S.packEntry({ k: "a", t: "b1", d: day(i), day: day(i), p: 10, c: "smart" }); raw.ok["d" + i] = 10; };
+  const count = at => { const v = S.view(raw); return S.streakOf(v.kids[0], v.log, day(at)); };
+  for (let i = 200; i >= 0; i--) { did(i); n++; if (i % 7 === 0) raw = S.applyOps(raw, S.compactOps(raw, day(i + 45))); assert.equal(count(i), n); }
+  assert.ok(Object.keys(raw.log).length < 60); assert.equal(count(-1), 201); assert.equal(count(-2), 0);
+  delete raw.ok.d3; assert.equal(count(0), 3);
+  raw = S.fresh("ar"); raw.kids.a = { name: "A", age: 7 }; [60, 59, 57, 1, 0].forEach(did); raw = S.applyOps(raw, S.compactOps(raw, day(45))); assert.equal(count(0), 2);
+});
+test("reward requests: held, returned when refused, accepting wins, old purchases stay as they were", () => {
+  const raw = S.fresh("ar"); raw.kids.a = { name: "A", age: 7, base: { xp: 0, stars: 100, c: 2 } };
+  const s = r => { raw.redeem = { r: { k: "a", title: "x", cost: 60, day: day(50), given: false, ...r } }; const v = S.view(raw); return [v.redeem[0].s, v.kids[0].stars]; };
+  assert.deepEqual(s({}), ["ok", 40]); assert.deepEqual(s({ ask: true }), ["ask", 40]); assert.deepEqual(s({ ask: true, no: true }), ["no", 100]);
+  assert.deepEqual(s({ ask: true, no: true, ok: true }), ["ok", 40]); s({ ask: true, no: true }); const out = S.applyOps(raw, S.compactOps(raw, day(45)));
+  assert.deepEqual(out.redeem, {}); assert.equal(S.view(out).kids[0].stars, 100); s({ ask: true }); assert.ok(S.applyOps(raw, S.compactOps(raw, day(45))).redeem.r);
 });
