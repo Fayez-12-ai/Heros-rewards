@@ -1,12 +1,13 @@
-import { T, RANKS, CATALOG, AVATARS, ICONS, CATS, CATCOLOR, BONUS } from "./content.js";
+import { T, RANKS, CATALOG, AVATARS, ICONS, REWARD_ICONS, CATS, CATCOLOR, BONUS } from "./content.js";
 import * as B from "./backend.js";
 import * as G from "./games.js";
 import * as TH from "./theme.js";
 import * as S from "./store.js";
+import { vowelled } from "./speech.js";
 import { DEL, NOW, levelInfo } from "./store.js";
 
 /* ---------- helpers ---------- */
-const APP_VERSION = "1.3";
+const APP_VERSION = "1.4";
 const LANG_KEY = "kr-lang", DEMO_OLD = "kr-demo", DEMO_KEY = "kr-demo3", DEMO_ON = "kr-demo-on";
 const kidKey = () => "kr-kid:" + (user ? user.uid : "");
 const ls = {
@@ -116,10 +117,14 @@ const rankAt = l => { const r = RANKS.find(x => x[0] === l); return r ? (state.l
 const kidById = id => state.kids.find(k => k.id === id);
 const curKid = () => kidById(ui.kid) || state.kids[0];
 function tasksFor(kid, all) {
-  const cat = CATALOG.filter(c => kid.age >= c.lo && kid.age <= c.hi && (all || !state.hidden.includes(c.id)));
+  const age = Math.min(12, Math.max(3, kid.age));      // older children keep the oldest group's tasks
+  const cat = CATALOG.map(built).filter(c => (c.kid && c.kid !== "all" ? c.kid === kid.id : age >= c.lo && age <= c.hi) && (all || !state.hidden.includes(c.id)));
   return cat.concat(state.custom.filter(c => c.kid === "all" || c.kid === kid.id));
 }
-const findTask = id => CATALOG.find(c => c.id === id) || state.custom.find(c => c.id === id);
+/* A built-in task with this family's changes, if any */
+const built = c => state.edits[c.id] ? { ...c, ...state.edits[c.id], edited: true } : c;
+const isBuilt = id => CATALOG.some(c => c.id === id);
+const findTask = id => CATALOG.filter(c => c.id === id).map(built)[0] || state.custom.find(c => c.id === id);
 const taskName = x => x.title || x[state.lang];
 const period = task => task.type === "side" ? weekKey() : today();
 const entry = (kid, task) => state.log.find(e => e.k === kid.id && e.t === task.id && (e.d === period(task) || e.day === today()));
@@ -175,14 +180,14 @@ const synth = typeof window !== "undefined" && "speechSynthesis" in window && ty
 if (synth) { synth.getVoices(); if ("onvoiceschanged" in synth) synth.onvoiceschanged = () => synth.getVoices(); }
 function pickVoice(lang) {
   const vs = synth.getVoices(), norm = v => (v.lang || "").replace("_", "-").toLowerCase(), base = lang.slice(0, 2);
-  return vs.find(v => norm(v) === lang.toLowerCase() && /google|natural|online/i.test(v.name))
+  return vs.find(v => norm(v) === lang.toLowerCase() && /google|natural|online|enhanced|premium/i.test(v.name))
     || vs.find(v => norm(v) === lang.toLowerCase()) || vs.find(v => norm(v).startsWith(base)) || null;
 }
 const sayBtn = (id, name) => `<button type="button" class="say" data-act="say" data-id="${esc(id)}" aria-label="${esc(t("listen")(name))}" title="${esc(t("listen")(name))}">🔊</button>`;
 function speak(text) {
   if (!synth) { toast(t("noVoice")); return; }
   try {
-    const lang = state.lang === "ar" ? "ar-SA" : "en-US", u = new SpeechSynthesisUtterance(text);
+    const lang = state.lang === "ar" ? "ar-SA" : "en-US", u = new SpeechSynthesisUtterance(state.lang === "ar" ? vowelled(text) : text);
     u.lang = lang; u.rate = 0.88; u.pitch = 1.1;
     const v = pickVoice(lang);
     if (v) u.voice = v; else if (synth.getVoices().length) toast(t("noVoiceLang"));
@@ -312,23 +317,45 @@ function kidChips() {
 /* Add a task, or edit one the parent added (x). */
 function taskForm(x) {
   const opt = (arr, f) => arr.map(f).join(""), sel = c => c ? "selected" : "", v = x || { cat: CATS[0], pts: 10, type: "main", kid: "all" };
-  const icons = x && !ICONS.includes(x.icon) ? [x.icon, ...ICONS] : ICONS, pts = [5, 10, 15, 20, 25, 30, 40, 50];
+  const icons = x && !ICONS.includes(x.icon) ? [x.icon, ...ICONS] : ICONS, pts = [...new Set([5, 10, 15, 20, 25, 30, 40, 50, v.pts])].sort((a, b) => a - b), base = !!x && isBuilt(x.id);
   return `<form class="form" data-form="${x ? "taskEdit" : "task"}" ${x ? `data-key="${esc(x.id)}"` : ""}>
     ${x ? `<input type="hidden" name="id" value="${esc(x.id)}">` : ""}
-    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off" value="${esc(v.title)}"></label>
+    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off" value="${esc(x ? taskName(x) : "")}"></label>
     <label>${t("icon")}<select name="icon">${opt(icons, i => `<option ${sel(i === v.icon)}>${esc(i)}</option>`)}</select></label>
     <label>${t("category")}<select name="cat">${opt(CATS, c => `<option value="${c}" ${sel(c === v.cat)}>${t(c)}</option>`)}</select></label>
     <label>${t("points")}<select name="pts">${opt(pts, p => `<option ${sel(p === v.pts)}>${p}</option>`)}</select></label>
     <label>${t("type")}<select name="type"><option value="main" ${sel(v.type === "main")}>${t("main")}</option><option value="side" ${sel(v.type === "side")}>${t("sideT")}</option></select></label>
-    <label>${t("forWho")}<select name="kid"><option value="all">${t("everyone")}</option>${opt(state.kids, k => `<option value="${k.id}" ${sel(k.id === v.kid)}>${esc(k.name)}</option>`)}</select></label>
-    <button class="btn sun" type="submit">${t(x ? "save" : "add")}</button>${x ? `<button class="btn" type="button" data-act="editTask" data-id="">${t("cancel")}</button>` : ""}</form>`;
+    <label>${t("forWho")}<select name="kid"><option value="all">${t(base ? "everyAge" : "everyone")}</option>${opt(state.kids, k => `<option value="${k.id}" ${sel(k.id === v.kid)}>${esc(k.name)}</option>`)}</select></label>
+    <button class="btn sun" type="submit">${t(x ? "save" : "add")}</button>${x ? `<button class="btn" type="button" data-act="editTask" data-id="">${t("cancel")}</button>` : ""}${base && x.edited ? `<button class="btn" type="button" data-act="resetTask" data-id="${esc(x.id)}">${t("original")}</button>` : ""}</form>`;
 }
-function kidForm() {
-  return `<form class="form" data-form="kid">
-   <label>${t("name")}<input name="name" required maxlength="20" autocomplete="off"></label>
-   <label>${t("age")}<input name="age" type="number" min="3" max="12" required inputmode="numeric"></label>
-   <div class="pick" role="radiogroup" aria-label="${t("avatar")}">${AVATARS.map((a, i) => `<label><input type="radio" name="avatar" value="${a}" ${i === 0 ? "checked" : ""}><span>${a}</span></label>`).join("")}</div>
-   <button class="btn sun" type="submit">${t("addChild")}</button></form>`;
+const MIN_AGE = 3;                                  // 3 and up, no upper limit (100 only catches a mistyped year)
+const yearsAgo = n => { const d = new Date(); d.setFullYear(d.getFullYear() - n); return dkey(d); };
+/* Add a child, or edit one (x). Stars, level and history are never touched here. */
+function kidForm(x) {
+  const sel = x ? x.avatar : AVATARS[0], faces = AVATARS.includes(sel) ? AVATARS : [sel, ...AVATARS];
+  return `<form class="form" data-form="${x ? "kidEdit" : "kid"}" ${x ? `data-key="${esc(x.id)}"` : ""}>
+   ${x ? `<input type="hidden" name="id" value="${esc(x.id)}">` : ""}
+   <label>${t("name")}<input name="name" required maxlength="20" autocomplete="off" value="${esc(x ? x.name : "")}"></label>
+   <label>${t("born")}<input name="born" type="date" max="${yearsAgo(MIN_AGE)}" ${x && !x.born ? "" : "required"} value="${esc(x ? x.born : "")}"></label>
+   ${x && !x.born ? `<p class="muted">${t("bornHint")(x.age)}</p>` : ""}
+   <div class="pick" role="radiogroup" aria-label="${t("avatar")}">${faces.map(a => `<label><input type="radio" name="avatar" value="${esc(a)}" ${a === sel ? "checked" : ""}><span>${esc(a)}</span></label>`).join("")}</div>
+   <button class="btn sun" type="submit">${t(x ? "save" : "addChild")}</button>${x ? `<button class="btn" type="button" data-act="editKid" data-id="">${t("cancel")}</button>` : ""}</form>`;
+}
+/* Name, birth date and picture from the form, or null (with a message) when something is wrong. */
+function kidFields(f, old) {
+  const name = f.name.trim(), born = f.born || "", age = born ? S.ageOn(born, today()) : old ? old.age : NaN;
+  if (!name) return null;
+  if (!(age >= MIN_AGE && age < 100) && !(old && old.born === born)) { toast(t("bornBad")); return null; }
+  return { name, age, ...(born ? { born } : {}), avatar: AVATARS.includes(f.avatar) ? f.avatar : old ? old.avatar : AVATARS[0] };
+}
+function rewardForm(x) {
+  const icon = (x && x.icon) || "🎁", icons = REWARD_ICONS.includes(icon) ? REWARD_ICONS : [icon, ...REWARD_ICONS];
+  return `<form class="form" data-form="${x ? "rewardEdit" : "reward"}" ${x ? `data-key="${esc(x.id)}"` : ""}>
+    ${x ? `<input type="hidden" name="id" value="${esc(x.id)}">` : ""}
+    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off" value="${esc(x ? taskName(x) : "")}"></label>
+    <label>${t("icon")}<select name="icon">${icons.map(i => `<option ${i === icon ? "selected" : ""}>${esc(i)}</option>`).join("")}</select></label>
+    <label>${t("cost")}<input name="cost" type="number" min="${x ? Math.min(10, x.cost) : 10}" max="5000" value="${x ? x.cost : 100}" inputmode="numeric" required></label>
+    <button class="btn sun" type="submit">${t(x ? "save" : "add")}</button>${x ? `<button class="btn" type="button" data-act="editReward" data-id="">${t("cancel")}</button>` : ""}</form>`;
 }
 function onboarding() {
   if (!state.pinHash) return `<section class="card"><h1 class="h-xl">${t("pinSetTitle")}</h1><p>${t("pinSetSub")}</p>${pinForm("pinSet")}</section>`;
@@ -391,20 +418,17 @@ function parentView() {
     return `<div class="row block"><strong>${esc(k.avatar)} ${esc(k.name)}</strong>${CATS.map(c => `<div class="meter"><span>${t(c)}</span><div><i style="width:${sums[c] / max * 100}%;background:${CATCOLOR[c]}"></i></div><span>${sums[c]}</span></div>`).join("")}</div>`; }).join("")}
   </section>
   <section class="card"><h2>${t("children")}</h2>
-   ${state.kids.map(k => `<div class="row"><span class="big-ico">${esc(k.avatar)}</span><div class="grow"><strong>${esc(k.name)}</strong> · ${k.age} ${t("years")}<br><span class="muted">${t("level")} ${levelInfo(k.xp).l} · ★ ${Math.max(0, k.stars)}</span></div><button class="btn small" data-act="delKid" data-id="${k.id}">${t("remove")}</button></div>`).join("")}
+   ${state.kids.map(k => ui.edit === "k:" + k.id ? `<div class="row block editing">${kidForm(k)}</div>` : `<div class="row"><span class="big-ico">${esc(k.avatar)}</span><div class="grow"><strong>${esc(k.name)}</strong> · ${t("years")(k.age)}<br><span class="muted">${t("level")} ${levelInfo(k.xp).l} · ★ ${Math.max(0, k.stars)}</span></div><span class="acts"><button class="btn small" data-act="editKid" data-id="${k.id}">${t("edit")}</button><button class="btn small" data-act="delKid" data-id="${k.id}">${t("remove")}</button></span></div>`).join("")}
    <details><summary>${t("addChild")}</summary>${kidForm()}</details></section>
   <section class="card"><h2>${t("tasksFor")(esc(kid.name))} <small>${t("tasksSub")}</small></h2>
-   ${tasksFor(kid, true).map(x => { const custom = !!x.title, off = state.hidden.includes(x.id);
-    if (custom && ui.edit === x.id) return `<div class="row block editing">${taskForm(x)}</div>`;
+   ${tasksFor(kid, true).map(x => { const custom = !isBuilt(x.id), off = state.hidden.includes(x.id);
+    if (ui.edit === x.id) return `<div class="row block editing">${taskForm(x)}</div>`;
     return `<div class="row"><span>${esc(x.icon)}</span><div class="grow">${esc(taskName(x))} <span class="muted">· ${t(x.type === "side" ? "sideT" : "main")} · +${x.pts}</span></div>
-    ${custom ? `<button class="btn small" data-act="editTask" data-id="${x.id}">${t("edit")}</button><button class="btn small" data-act="delTask" data-id="${x.id}">${t("del")}</button>` : `<button class="btn small ${off ? "" : "sun"}" data-act="toggleTask" data-id="${x.id}" aria-pressed="${!off}">${t(off ? "off" : "on")}</button>`}</div>`; }).join("")}
+    <span class="acts">${custom ? `<button class="btn small" data-act="editTask" data-id="${x.id}">${t("edit")}</button><button class="btn small" data-act="delTask" data-id="${x.id}">${t("del")}</button>` : `<button class="btn small" data-act="editTask" data-id="${x.id}">${t("edit")}</button><button class="btn small ${off ? "" : "sun"}" data-act="toggleTask" data-id="${x.id}" aria-pressed="${!off}">${t(off ? "off" : "on")}</button>`}</span></div>`; }).join("")}
    <details><summary>${t("newTask")}</summary>${taskForm()}</details></section>
   <section class="card"><h2>${t("rewards")}</h2>
-   ${state.rewards.map(r => `<div class="row"><span>${esc(r.icon || "🎁")}</span><div class="grow">${esc(taskName(r))} <span class="muted">· ★ ${r.cost}</span></div><button class="btn small" data-act="delReward" data-id="${r.id}">${t("del")}</button></div>`).join("")}
-   <details><summary>${t("newReward")}</summary><form class="form" data-form="reward">
-    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off"></label>
-    <label>${t("cost")}<input name="cost" type="number" min="10" max="5000" step="10" value="100" required></label>
-    <button class="btn sun" type="submit">${t("add")}</button></form></details></section>
+   ${state.rewards.map(r => ui.edit === "r:" + r.id ? `<div class="row block editing">${rewardForm(r)}</div>` : `<div class="row"><span>${esc(r.icon || "🎁")}</span><div class="grow">${esc(taskName(r))} <span class="muted">· ★ ${r.cost}</span></div><span class="acts"><button class="btn small" data-act="editReward" data-id="${r.id}">${t("edit")}</button><button class="btn small" data-act="delReward" data-id="${r.id}">${t("del")}</button></span></div>`).join("")}
+   <details><summary>${t("newReward")}</summary>${rewardForm()}</details></section>
   <section class="card"><h2>🎮 ${t("gamesSet")} <small>${t("gamesSetSub")}</small></h2>
    <div class="row"><div class="grow">${t("gamesOn")}</div><button class="btn small ${state.games.on ? "sun" : ""}" data-act="gamesToggle" aria-pressed="${state.games.on}">${t(state.games.on ? "on" : "off")}</button></div>
    <div class="row caprow"><div class="grow">${t("gamesCap")}</div>${[0, 10, 20, 30, 50].map(n => `<button class="btn small ${state.games.cap === n ? "sun" : ""}" data-act="gamesCap" data-id="${n}" aria-pressed="${state.games.cap === n}">${n === 0 ? t("noStars") : n}</button>`).join("")}</div></section>
@@ -538,7 +562,10 @@ const ACT = {
     commit(ops);
   },
   toggleTask(id) { commit([[["hidden", id], state.hidden.includes(id) ? DEL : true]]); },
+  resetTask(id) { ui.edit = null; if (state.edits[id]) commit([[["custom", id], DEL]]); toast(t("saved")); },
   editTask(id) { ui.edit = id || null; },
+  editKid(id) { ui.edit = id ? "k:" + id : null; },
+  editReward(id) { ui.edit = id ? "r:" + id : null; },
   delTask(id) { commit([[["custom", id], { gone: true }], ...state.log.filter(e => e.t === id && e.s === "p").map(e => [["off", e.id], true])]); },
   delReward(id) { commit([[["rewards", id], { gone: true }]]); },
   gameStart(id) { ui.game = G.newGame(id, curKid().age, state.lang); ui.gameRes = null; voice.question(); },
@@ -608,14 +635,30 @@ const FORM = {
   },
   async reauthPin(f) { await busy(async () => { await B.reauth(f.typed); ui.modal = { type: "pinSet" }; }); },
   async delAccGo(f) { await deleteAll(f.password); },
-  kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const id = uid(); ui.kid = id; ls.set(kidKey(), id); commit([[["kids", id], { name, age, avatar: AVATARS.includes(f.avatar) ? f.avatar : AVATARS[0], seen: 1, base: { xp: 0, stars: 0 } }]]); },
+  kid(f) { const k = kidFields(f); if (!k) return; const id = uid(); ui.kid = id; ls.set(kidKey(), id); commit([[["kids", id], { ...k, seen: 1, base: { xp: 0, stars: 0 } }]]); },
+  kidEdit(f) {
+    const old = kidById(f.id); if (!old) { ui.edit = null; return; }
+    const k = kidFields(f, old); if (!k) return;
+    ui.edit = null; commit(Object.entries(k).map(([key, v]) => [["kids", old.id, key], v])); toast(t("saved"));
+  },
   task(f) { const title = f.title.trim(); if (!title) return; commit([[["custom", "u" + uid()], { icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || 10, type: f.type, kid: f.kid }]]); toast(t("saved")); },
   taskEdit(f) {
-    const x = state.custom.find(c => c.id === f.id), title = f.title.trim(); if (!title) return;
+    const x = findTask(f.id), title = f.title.trim(); if (!title) return;
     ui.edit = null; if (!x) return;
+    if (isBuilt(x.id)) {      // keep both languages unless it was renamed
+      const name = title !== taskName(x) ? title : x.title || "";
+      commit([[["custom", x.id], { icon: f.icon, cat: f.cat, pts: parseInt(f.pts, 10) || x.pts, type: f.type, kid: f.kid, ...(name ? { name } : {}) }]]); toast(t("saved")); return;
+    }
     commit([[["custom", x.id], { icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || x.pts, type: f.type, kid: f.kid }]]); toast(t("saved"));
   },
-  reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; commit([[["rewards", "u" + uid()], { icon: "🎁", title, cost }]]); toast(t("saved")); }
+  reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; commit([[["rewards", "u" + uid()], { icon: f.icon, title, cost }]]); toast(t("saved")); },
+  rewardEdit(f) {
+    const x = state.rewards.find(r => r.id === f.id), title = f.title.trim(), cost = Math.min(5000, Math.max(1, parseInt(f.cost, 10) || 0)); if (!title) return;
+    ui.edit = null; if (!x) return;
+    // A built-in reward keeps both languages until its name is changed.
+    const names = !x.title && title === taskName(x) ? { en: x.en, ar: x.ar } : { title };
+    commit([[["rewards", x.id], { icon: f.icon, ...names, cost: cost || x.cost }]]); toast(t("saved"));
+  },
 };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;

@@ -1,6 +1,7 @@
 // Run: node --test tests/store.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import { CATALOG } from "../site/js/content.js";
 import * as S from "../site/js/store.js";
 
 const day = n => { const d = new Date(Date.UTC(2026, 11, 28)); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
@@ -63,6 +64,19 @@ test("backup restores the same family, without the PIN; bad files are refused", 
   const other = S.fresh("en"); other.pinHash = "b".repeat(64); const back = S.applyOps(other, S.backupOps(file));
   assert.deepEqual(totals(back), totals(raw)); assert.equal(back.pinHash, other.pinHash);
   for (const bad of [null, [], {}, { app: "kids-rewards", v: 3, data: {} }, { app: "x", v: 3, data: file.data }]) assert.equal(S.backupOps(bad), null);
+});
+test("age follows the date of birth, with old records still working", () => {
+  assert.equal(S.ageOn("2020-12-29", "2026-12-28"), 5); assert.equal(S.ageOn("2020-12-29", "2026-12-29"), 6); assert.equal(S.ageOn("2020-02-29", "2026-03-01"), 6);
+  for (const bad of ["", null, "2020-13-01", "x"]) assert.ok(Number.isNaN(S.ageOn(bad, "2026-12-28")));
+  const raw = S.fresh("ar"); raw.kids = { a: { name: "A", age: 5, born: "2020-12-29" }, b: { name: "B", age: 7 } };
+  assert.deepEqual(S.view(raw, "2026-12-28").kids.map(k => k.age), [5, 7]); assert.deepEqual(S.view(raw, "2027-12-30").kids.map(k => k.age), [7, 7]);
+});
+test("a changed built-in task: applied here, invisible to 1.3, original can come back", () => {
+  let raw = S.fresh("ar"); raw.kids = { a: { name: "A", age: 5 } };
+  const id = CATALOG[0].id; raw = S.applyOps(raw, [[["custom", id], { icon: "🦷", pts: 25, type: "side", kid: "gone-child", name: "x" }]]);
+  const v = S.view(raw); assert.deepEqual(v.edits[id], { icon: "🦷", cat: CATALOG[0].cat, pts: 25, type: "side", kid: "all", title: "x" });
+  assert.ok(!v.custom.some(c => c.id === id)); assert.equal(raw.custom[id].title, undefined);
+  assert.deepEqual(S.view(S.applyOps(raw, [[["custom", id], S.DEL]])).edits[id], undefined);
 });
 test("broken data does not break the screens", () => {
   assert.doesNotThrow(() => S.view(S.clean({ kids: { a: null, b: { name: 5 }, "<img>": { name: "x", age: 3 } }, log: { a: 5, b: "x|y" }, ok: { zz: 5 }, redeem: [], games: "x" })));

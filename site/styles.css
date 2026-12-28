@@ -241,3 +241,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .row.editing{background:var(--sun-soft);border-radius:18px;padding:12px}
 .note.reset{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .btn.file{position:relative;overflow:hidden}.btn.file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+.form p{grid-column:1/-1;margin:0}
+.form input[type=date]{min-height:42px;-webkit-appearance:none;appearance:none;text-align:start;font:inherit}
+.acts{display:flex;gap:8px;flex:none}
+.row .grow:has(+.acts){min-width:110px}

@@ -1,22 +1,25 @@
 /* How a family is stored (v3) and how it becomes the `state` the screens use. Pure functions, no DOM, no Firebase.
 
    Every action writes only its own small fields, so two phones never overwrite each other:
-     kids.<id>     {name, age, avatar, theme?, seen, base:{xp, stars}}      (deleted: {gone:true})
+     kids.<id>     {name, born?, age, avatar, theme?, seen, base:{xp, stars}}      (deleted: {gone:true})
      log.<entry>   "kid|task|period|day|points|category"                    (what was claimed)
      ok.<entry>    stars given          -> approved. Approval always wins.
      off.<entry>   true                 -> withdrawn or not accepted
      redeem.<id>   {k, title, cost, day, given}
      custom.<id>, rewards.<id>, hidden.<task>, games, lang, pinHash, pinReset
+   A family's change to a built-in task is kept as custom.<built-in id> with `name` (only if renamed) instead of `title`:
+   versions before 1.4 skip entries without a title, so they go on showing the original.
    Stars and XP are never stored as a running total: they are base + approved entries - spending.
    A claim's id is made from kid + task + period, so the same task on two phones is one entry.
    Entries are short strings (not maps) because Firestore indexes every nested field and caps that per document. */
-import { CATS, AVATARS, defaults } from "./content.js";
+import { CATS, AVATARS, CATALOG, defaults } from "./content.js";
 import { valid as validTheme } from "./theme.js";
 
 export const DEL = { __op: "del" }, NOW = { __op: "now" };
 export const KEEP_DAYS = 45;
 const MAPS = ["kids", "log", "ok", "off", "custom", "rewards", "redeem", "hidden"];
 const ID = /^[\w:-]{1,80}$/;
+const BUILT = new Map(CATALOG.map(c => [c.id, c]));
 const isMap = v => !!v && typeof v === "object" && !Array.isArray(v);
 const num = (v, d = 0) => Number.isFinite(v) ? v : d;
 const str = (v, n) => typeof v === "string" ? v.slice(0, n) : "";
@@ -50,9 +53,14 @@ export function clean(raw, lang) {
   return out;
 }
 
+/* Age in whole years on a given day ("YYYY-MM-DD" both). Children added before 1.4 have only `age`. */
+const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+export const ageOn = (born, day) => !DATE.test(born || "") ? NaN : day.slice(0, 4) - born.slice(0, 4) - (day.slice(5) < born.slice(5) ? 1 : 0);
+const localDay = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+
 /* ---------- stored data -> what the screens use ---------- */
-const items = (map, ok) => Object.keys(map).filter(id => ID.test(id) && isMap(map[id]) && !map[id].gone && ok(map[id])).sort().map(id => ({ ...map[id], id }));
-export function view(raw) {
+const items = (map, ok) => Object.keys(map).filter(id => ID.test(id) && isMap(map[id]) && !map[id].gone && ok(map[id], id)).sort().map(id => ({ ...map[id], id }));
+export function view(raw, day = localDay()) {
   const log = [];
   for (const id of Object.keys(raw.log)) {
     const e = ID.test(id) ? unpack(raw.log[id]) : null; if (!e) continue;
@@ -67,13 +75,19 @@ export function view(raw) {
   redeem.forEach(r => { spent[r.k] = (spent[r.k] || 0) + r.cost; });
   const kids = items(raw.kids, k => typeof k.name === "string" && k.name && Number.isFinite(k.age)).map(k => {
     const b = isMap(k.base) ? k.base : {}, x0 = num(b.xp), s0 = num(b.stars), g = got[k.id] || 0, xp = x0 + g;
-    const kid = { id: k.id, name: k.name.slice(0, 40), age: k.age, avatar: str(k.avatar, 16) || AVATARS[0], seen: num(k.seen, 1), xp, stars: s0 + g + levelStars(x0, xp) - (spent[k.id] || 0) };
+    const now = ageOn(k.born, day), ok = now >= 0 && now < 100;
+    const kid = { id: k.id, name: k.name.slice(0, 40), age: ok ? now : k.age, born: ok ? k.born : "", avatar: str(k.avatar, 16) || AVATARS[0], seen: num(k.seen, 1), xp, stars: s0 + g + levelStars(x0, xp) - (spent[k.id] || 0) };
     if (validTheme(k.theme)) kid.theme = { ...k.theme };
     return kid;
   });
-  const custom = items(raw.custom, c => typeof c.title === "string" && c.title).map(c => ({ id: c.id, icon: str(c.icon, 16) || "⭐", title: c.title.slice(0, 80), cat: CATS.includes(c.cat) ? c.cat : CATS[0], pts: num(c.pts, 10), type: c.type === "side" ? "side" : "main", kid: ID.test(c.kid) ? c.kid : "all" }));
+  const edits = {}, alive = new Set(kids.map(k => k.id));
+  items(raw.custom, (c, id) => BUILT.has(id) && !c.title).forEach(c => {
+    const o = BUILT.get(c.id), name = str(c.name, 80);
+    edits[c.id] = { icon: str(c.icon, 16) || o.icon, cat: CATS.includes(c.cat) ? c.cat : o.cat, pts: num(c.pts, o.pts), type: c.type === "side" ? "side" : "main", kid: alive.has(c.kid) ? c.kid : "all", ...(name ? { title: name } : {}) };
+  });
+  const custom = items(raw.custom, (c, id) => !BUILT.has(id) && typeof c.title === "string" && c.title).map(c => ({ id: c.id, icon: str(c.icon, 16) || "⭐", title: c.title.slice(0, 80), cat: CATS.includes(c.cat) ? c.cat : CATS[0], pts: num(c.pts, 10), type: c.type === "side" ? "side" : "main", kid: ID.test(c.kid) ? c.kid : "all" }));
   const rewards = items(raw.rewards, r => Number.isFinite(r.cost) && !!(r.title || r.ar)).map(r => ({ id: r.id, icon: str(r.icon, 16), cost: r.cost, ...(r.title ? { title: str(r.title, 80) } : { en: str(r.en, 80), ar: str(r.ar, 80) }) })).sort((a, b) => a.cost - b.cost);
-  return { lang: raw.lang, pinHash: raw.pinHash, pinReset: raw.pinReset || null, games: { ...raw.games }, kids, log, custom, rewards, redeem, hidden: Object.keys(raw.hidden).filter(id => raw.hidden[id] === true) };
+  return { lang: raw.lang, pinHash: raw.pinHash, pinReset: raw.pinReset || null, games: { ...raw.games }, kids, log, custom, edits, rewards, redeem, hidden: Object.keys(raw.hidden).filter(id => raw.hidden[id] === true) };
 }
 
 /* ---------- changes: a list of [path, value] ---------- */

@@ -1,8 +1,8 @@
 /* Offline support. Bump VERSION whenever you publish changes. */
-const VERSION = "kr-v9";
+const VERSION = "kr-v10";
 const AUDIO = "kr-audio-1";   // recorded voices never change: kept across versions
 const SHELL = ["./", "index.html", "styles.css", "privacy.html", "manifest.webmanifest",
-  "js/main.js", "js/content.js", "js/backend.js", "js/firebase-config.js", "js/games.js", "js/theme.js", "js/store.js",
+  "js/main.js", "js/content.js", "js/backend.js", "js/firebase-config.js", "js/games.js", "js/theme.js", "js/store.js", "js/speech.js",
   "icons/icon-192.png", "icons/icon-512.png", "icons/favicon.svg"];
 
 self.addEventListener("install", e => {

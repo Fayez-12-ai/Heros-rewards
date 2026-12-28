@@ -82,6 +82,7 @@ Kids Rewards helps parents build good habits and strong morals in children aged 
   - Does your app collect or share user data? **Yes** (collect) · Is all data encrypted in transit? **Yes** · Can users request deletion? **Yes** (in-app: Parents → Account → Delete account; also by email).
   - Data types collected (all: *Collected*, *not shared*, *not optional* except name, purpose **App functionality** + **Account management**):
     - Personal info → **Name** (parent's optional name, child's first name/nickname)
+    - Personal info → **Other info** (child's date of birth, to work out their age)
     - Personal info → **Email address**
     - Personal info → **User IDs**
     - App activity → **Other user-generated content** (tasks, points, rewards)

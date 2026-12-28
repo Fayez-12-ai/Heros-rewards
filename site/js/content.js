@@ -6,18 +6,18 @@ en:{brand:"Kids Rewards",listen:n=>`Listen: ${n}`,noVoice:"Sorry, read-aloud is 
  shop:"Reward shop",shopSub:"spend your stars",done:"I did it!",waiting:"Waiting for a parent",undo:"Undo",approved:"Done",
  get:"Get it",need:n=>`${n} more stars`,morals:"Morals",smart:"Smart",social:"Social",habits:"Habits",
  welcome:"Welcome",welcomeSub:"Add your first child to start. You can add more later from the Parents area.",
- name:"Name",age:"Age",avatar:"Avatar",addChild:"Add child",approvals:"Waiting for your approval",noApprovals:"Nothing to approve right now.",
+ name:"Name",born:"Date of birth",bornHint:a=>`Saved age: ${a}. Add the date of birth so the age updates by itself.`,bornBad:"Check the date of birth. The app is for ages 3 and up.",avatar:"Avatar",addChild:"Add child",approvals:"Waiting for your approval",noApprovals:"Nothing to approve right now.",
  approve:"Approve",reject:"Not yet",approveAll:"Approve all",deliver:"Rewards to hand over",given:"Handed over",
  bonus:"Caught being good",bonusSub:"give bonus stars on the spot",kindness:"Kindness",honesty:"Honesty",helping:"Helping",effort:"Effort",
  children:"Children",remove:"Remove",tasksFor:n=>`Tasks for ${n}`,tasksSub:"switch off what does not fit your family",on:"On",off:"Off",
  newTask:"Add your own task",title:"Title",icon:"Icon",category:"Category",points:"Points",type:"Type",main:"Daily mission",sideT:"Side quest",
- forWho:"For",everyone:"Everyone",add:"Add",edit:"Edit",save:"Save",del:"Delete",rewards:"Rewards",cost:"Cost in stars",newReward:"Add a reward",
+ forWho:"For",everyAge:"All children of this age",original:"Restore original",everyone:"Everyone",add:"Add",edit:"Edit",save:"Save",del:"Delete",rewards:"Rewards",cost:"Cost in stars",newReward:"Add a reward",
  week:"Last 7 days",weekSub:"approved points by area",tips:"Tips for parents",
  tipList:["Praise the effort, not only the result. Say what you saw: “You shared without being asked.”","Approve tasks the same day. Fast feedback is what makes the points feel real.","Never take away stars already earned. If a day goes badly, the task simply stays undone.","Let your child choose rewards with you. Time together works better than toys.","Change a few tasks every month so the list stays fresh and matches their age."],
  enter:"Enter",cancel:"Cancel",
  levelUp:"Level up!",levelUpSub:n=>`You reached level ${n} and won 10 bonus stars for each new level.`,hooray:"Hooray!",
  buyAsk:(r,c)=>`Spend ${c} stars on “${r}”?`,yes:"Yes",no:"No",bought:"Reward requested. Tell your parent!",
- delAsk:n=>`Remove ${n} and all their progress?`,years:"yrs",saved:"Saved",
+ delAsk:n=>`Remove ${n} and all their progress?`,years:n=>n+" yrs",saved:"Saved",
  offline:"You are offline. Changes are kept on this device and sync when you reconnect.",denied:"Your changes could not be saved. Please sign in again.",
  lvlShort:"Lv",bonusLog:"Bonus",crown:"Crown",
  /* landing and accounts */
@@ -57,18 +57,18 @@ ar:{brand:"مكافآت الأبطال",listen:n=>`استمع: ${n}`,noVoice:"ع
  shop:"متجر المكافآت",shopSub:"استبدل نجومك",done:"أنجزتها!",waiting:"بانتظار موافقة الوالدين",undo:"تراجع",approved:"تمّت",
  get:"أريدها",need:n=>`تحتاج ${n} نجمة`,morals:"أخلاق",smart:"ذكاء",social:"اجتماعي",habits:"عادات",
  welcome:"أهلًا بك",welcomeSub:"أضف طفلك الأول للبدء. يمكنك إضافة غيره لاحقًا من قسم الوالدين.",
- name:"الاسم",age:"العمر",avatar:"الشخصية",addChild:"إضافة طفل",approvals:"بانتظار موافقتك",noApprovals:"لا توجد مهام بانتظار الموافقة.",
+ name:"الاسم",born:"تاريخ الميلاد",bornHint:a=>`العمر المسجّل ${a}. أضف تاريخ الميلاد ليتحدث العمر تلقائيًا.`,bornBad:"تحقق من تاريخ الميلاد. التطبيق للأطفال من عمر 3 سنوات فما فوق.",avatar:"الشخصية",addChild:"إضافة طفل",approvals:"بانتظار موافقتك",noApprovals:"لا توجد مهام بانتظار الموافقة.",
  approve:"موافقة",reject:"ليس بعد",approveAll:"موافقة على الكل",deliver:"مكافآت تنتظر التسليم",given:"تم التسليم",
  bonus:"رأيتك تُحسن",bonusSub:"امنح نجومًا إضافية في لحظتها",kindness:"لطف",honesty:"صدق",helping:"مساعدة",effort:"اجتهاد",
  children:"الأطفال",remove:"حذف",tasksFor:n=>`مهام ${n}`,tasksSub:"أوقف ما لا يناسب أسرتك",on:"مفعّلة",off:"موقوفة",
  newTask:"أضف مهمة خاصة",title:"العنوان",icon:"الأيقونة",category:"المجال",points:"النقاط",type:"النوع",main:"مهمة يومية",sideT:"مهمة جانبية",
- forWho:"لمن",everyone:"الجميع",add:"إضافة",edit:"تعديل",save:"حفظ",del:"حذف",rewards:"المكافآت",cost:"التكلفة بالنجوم",newReward:"أضف مكافأة",
+ forWho:"لمن",everyAge:"كل الأطفال في هذا العمر",original:"رجّع الأصل",everyone:"الجميع",add:"إضافة",edit:"تعديل",save:"حفظ",del:"حذف",rewards:"المكافآت",cost:"التكلفة بالنجوم",newReward:"أضف مكافأة",
  week:"آخر 7 أيام",weekSub:"النقاط المعتمدة حسب المجال",tips:"نصائح للوالدين",
  tipList:["امدح الجهد لا النتيجة فقط، وصِف ما رأيته: «شاركتَ أخاك دون أن أطلب منك».","وافق على المهام في اليوم نفسه، فسرعة التقدير تجعل للنقاط قيمة.","لا تسحب نجومًا كسبها الطفل. إن ساء اليوم تبقى المهمة غير منجزة فقط.","اختر المكافآت مع طفلك. الوقت معكم أنفع من الألعاب.","غيّر بعض المهام كل شهر لتبقى متجددة ومناسبة لعمره."],
  enter:"دخول",cancel:"إلغاء",
  levelUp:"مستوى جديد!",levelUpSub:n=>`وصلت إلى المستوى ${n} وربحت 10 نجوم إضافية عن كل مستوى جديد.`,hooray:"رائع!",
  buyAsk:(r,c)=>`هل تريد صرف ${c} نجمة على «${r}»؟`,yes:"نعم",no:"لا",bought:"تم طلب المكافأة. أخبر والديك!",
- delAsk:n=>`هل تريد حذف ${n} مع كل تقدمه؟`,years:"سنة",saved:"تم الحفظ",
+ delAsk:n=>`هل تريد حذف ${n} مع كل تقدمه؟`,years:n=>n+(n<=10?" سنوات":" سنة"),saved:"تم الحفظ",
  offline:"أنت غير متصل. التغييرات محفوظة على هذا الجهاز وستُزامن عند عودة الاتصال.",denied:"تعذّر حفظ التغييرات. سجّل الدخول مرة أخرى.",
  lvlShort:"م",bonusLog:"مكافأة فورية",crown:"التاج",
  tagline:"نغرس العادات الحسنة، نجمةً بعد نجمة.",
@@ -142,6 +142,7 @@ export const CATALOG=[
 ];
 export const AVATARS=["🦁","🐯","🦊","🐼","🐨","🐰","🐧","🐬","🦉","🐢","🦋","🐝"];
 export const ICONS=["⭐","📖","🧹","🤝","🕌","✏️","🏃","🎨","🌱","🍽️","💡","❤️"];
+export const REWARD_ICONS=["🎁","📱","🎮","🍕","🍦","🌙","🛝","🎡","📚","🧸","🎬","🚲","🏊","⚽","🎨","💵"];
 export const CATS=["morals","smart","social","habits"];
 export const CATCOLOR={morals:"var(--coral)",smart:"var(--sky)",social:"var(--leaf)",habits:"var(--amber)"};
 export const BONUS=["kindness","honesty","helping","effort"];
