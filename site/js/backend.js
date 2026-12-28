@@ -1,5 +1,6 @@
 /* Thin wrapper around Firebase Auth + Firestore, loaded from Google's CDN only when configured. */
 import { firebaseConfig } from "./firebase-config.js";
+import { DEL, NOW } from "./store.js";
 
 export const configured = !!(firebaseConfig && firebaseConfig.apiKey && !/^YOUR/.test(firebaseConfig.apiKey));
 const BASE = "https://www.gstatic.com/firebasejs/10.12.2/";
@@ -54,20 +55,43 @@ export const googleOnly = u => !!u && !u.demo && u.providerData.some(p => p.prov
 
 export function reauth(pw) {
   const u = auth.currentUser;
-  if (googleOnly(u)) return fa.reauthenticateWithPopup(u, new fa.GoogleAuthProvider());
+  if (googleOnly(u)) { const p = new fa.GoogleAuthProvider(); p.setCustomParameters({ prompt: "select_account" }); return fa.reauthenticateWithPopup(u, p); }
   return fa.reauthenticateWithCredential(u, fa.EmailAuthProvider.credential(u.email, pw));
 }
 
+/* families/{uid} is the old single record: read once to move the data over, then left untouched as a backup.
+   homes/{uid} is where everything lives now (see store.js). */
+const oldRef = uid => ff.doc(db, "families", uid), homeRef = uid => ff.doc(db, "homes", uid);
+const ms = t => t && t.toMillis ? t.toMillis() : 0;
+function plain(d) {                              // Firestore data -> plain data (times become numbers)
+  if (d && d.pinReset) d.pinReset = { ...d.pinReset, at: ms(d.pinReset.at) || Date.now() };
+  return d;
+}
+const cloud = v => v === DEL ? ff.deleteField() : v === NOW ? ff.serverTimestamp()
+  : v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cloud(x)])) : v;
+const args = ops => [...ops.flatMap(([path, v]) => [new ff.FieldPath(...path), cloud(v)]), "updatedAt", ff.serverTimestamp()];
+
 export async function deleteAccount() {
-  const u = auth.currentUser;
-  await ff.deleteDoc(ff.doc(db, "families", u.uid));
+  const u = auth.currentUser, b = ff.writeBatch(db);
+  b.delete(homeRef(u.uid)); b.delete(oldRef(u.uid));
+  await b.commit();
   await u.delete();
 }
 
-export function watchFamily(uid, onData, onError) {
-  return ff.onSnapshot(ff.doc(db, "families", uid), { includeMetadataChanges: true },
-    s => onData(s.exists() ? s.data().state : null, s.metadata), onError);
-}
+export const watchFamily = (uid, onData, onError) => ff.onSnapshot(homeRef(uid), { includeMetadataChanges: true },
+  s => onData(s.exists() ? plain(s.data()) : null, s.metadata), onError);
 
-export const saveFamily = (uid, state) =>
-  ff.setDoc(ff.doc(db, "families", uid), { state, updatedAt: ff.serverTimestamp() });
+/* Writes only the named fields. Fails (instead of recreating) when the account's data was deleted. */
+export const change = (uid, ops) => ff.updateDoc(homeRef(uid), ...args(ops));
+
+/* Reads the server copy and applies what `plan(home, old, oldTime)` returns: {create} or {ops}. Runs online only, exactly once. */
+export async function settle(uid, plan) {
+  // Let anything still queued by the old app reach the old record first.
+  await Promise.race([ff.waitForPendingWrites(db), new Promise(r => setTimeout(r, 4000))]);
+  return ff.runTransaction(db, async tx => {
+    const home = await tx.get(homeRef(uid)), old = await tx.get(oldRef(uid)), o = old.exists() ? old.data() : null;
+    const p = plan(home.exists() ? plain(home.data()) : null, o && o.state, o ? ms(o.updatedAt) : 0);
+    if (p && p.create) tx.set(homeRef(uid), { ...p.create, updatedAt: ff.serverTimestamp() });
+    else if (p && p.ops.length) tx.update(homeRef(uid), ...args(p.ops));
+  });
+}

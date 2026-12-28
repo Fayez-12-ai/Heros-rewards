@@ -1,11 +1,13 @@
-import { T, RANKS, CATALOG, AVATARS, ICONS, CATS, CATCOLOR, BONUS, defaults } from "./content.js";
+import { T, RANKS, CATALOG, AVATARS, ICONS, CATS, CATCOLOR, BONUS } from "./content.js";
 import * as B from "./backend.js";
 import * as G from "./games.js";
 import * as TH from "./theme.js";
+import * as S from "./store.js";
+import { DEL, NOW, levelInfo } from "./store.js";
 
 /* ---------- helpers ---------- */
-const APP_VERSION = "1.2 (voice + themes)";
-const LANG_KEY = "kr-lang", DEMO_KEY = "kr-demo", DEMO_ON = "kr-demo-on";
+const APP_VERSION = "1.3";
+const LANG_KEY = "kr-lang", DEMO_OLD = "kr-demo", DEMO_KEY = "kr-demo3", DEMO_ON = "kr-demo-on";
 const kidKey = () => "kr-kid:" + (user ? user.uid : "");
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -22,38 +24,27 @@ const weekKey = () => { const d = new Date(); d.setDate(d.getDate() - d.getDay()
 const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return dkey(d); };
 
 /* ---------- state ---------- */
-let state = defaults();
-state.lang = ls.get(LANG_KEY) === "en" ? "en" : "ar";
+let raw = S.fresh(ls.get(LANG_KEY));              // the data as stored (store.js)
+let state = S.view(raw);                          // the same data, shaped for the screens. Read only: change it with commit()
 const ui = { phase: "boot", view: "kid", kid: null, modal: null, authTab: "in", msg: null, busy: false, note: "", game: null, gameRes: null };
 let user = null, unsub = null, deferred = false, installEvt = null, serverOk = false;
 const t = k => T[state.lang][k];
 
-function normalize(d) {
-  const s = Object.assign(defaults(), d || {});
-  for (const k of ["kids", "log", "custom", "hidden", "redeem", "rewards"]) if (!Array.isArray(s[k])) s[k] = [];
-  if (s.lang !== "en") s.lang = "ar";
-  if (typeof s.pinHash !== "string") s.pinHash = "";
-  if (!s.games || typeof s.games !== "object") s.games = { on: true, cap: 30 };
-  s.kids.forEach(k => { if (k && "theme" in k && !TH.valid(k.theme)) delete k.theme; });
-  return s;
-}
-function save() {
-  const cut = daysAgo(45);
-  state.log = state.log.filter(e => e.s === "p" || e.day >= cut);
-  state.redeem = state.redeem.filter(r => !r.given || r.day >= cut);
+const RESET_WAIT = 24 * 3600 * 1000;
+/* The only way to change data. ops = [[path, value], ...]; only those fields are written, here and in the cloud. */
+function commit(ops) {
+  if (!user || ui.phase !== "app") return false;  // never write before the family's data has arrived
+  raw = S.applyOps(raw, ops); state = S.view(raw);
   ls.set(LANG_KEY, state.lang);
-  if (!user) return;
-  if (user.demo) { ls.set(DEMO_KEY, JSON.stringify(state)); return; }
-  if (ui.phase !== "app") return;                // never write before the family's data has arrived
-  B.saveFamily(user.uid, JSON.parse(JSON.stringify(state))).catch(e => {
-    ui.note = e && e.code === "permission-denied" ? "denied" : "offline"; render();
-  });
+  if (user.demo) { ls.set(DEMO_KEY, JSON.stringify(raw)); return true; }
+  B.change(user.uid, ops).catch(e => { ui.note = e && e.code === "permission-denied" ? "denied" : "offline"; render(); });
+  return true;
 }
 
 /* ---------- sessions ---------- */
 const LOAD_WAIT = 15000;
 let loadTimer = null;
-/* The family could not be read: show it, and keep saving switched off (save() only works in phase "app"). */
+/* The family could not be read: show it, and keep saving switched off (commit() only works in phase "app"). */
 function loadFailed(code) {
   clearTimeout(loadTimer);
   ui.loadErr = code === "permission-denied" ? "denied" : "offline";
@@ -64,30 +55,52 @@ function startFamily() {
   clearTimeout(loadTimer);
   ui.note = ""; ui.phase = "loading"; ui.view = "kid"; ui.modal = null; ui.kid = ls.get(kidKey()); render();
   if (user.demo) {
-    let saved = null; try { saved = JSON.parse(ls.get(DEMO_KEY)); } catch (e) {}
-    const lang = state.lang; state = normalize(saved || { lang }); state.lang = lang;
+    const read = k => { try { return JSON.parse(ls.get(k)); } catch (e) { return null; } };
+    const lang = state.lang, now = read(DEMO_KEY);
+    raw = now ? S.clean(now) : S.fromLegacy(read(DEMO_OLD), lang);
+    raw = S.applyOps(raw, S.compactOps(raw, daysAgo(S.KEEP_DAYS))); raw.lang = lang; state = S.view(raw);
     ui.phase = "app"; render(); return;
   }
+  settled = false;
   loadTimer = setTimeout(() => { if (ui.phase === "loading") loadFailed("timeout"); }, LOAD_WAIT);
   unsub = B.watchFamily(user.uid, (data, meta) => {
-    if (meta.hasPendingWrites) return;
     if (!data) {
-      if (meta.fromCache) return;                 // wait for the server before deciding the family is new
-      clearTimeout(loadTimer);
-      if (ui.phase !== "app") { const lang = state.lang; state = defaults(); state.lang = lang; ui.phase = "app"; save(); render(); }
-      return;
+      if (meta.fromCache) return;                 // wait for the server before deciding anything
+      if (ui.phase === "app") { leave(); return; }  // the account was deleted on another device
+      settle(); return;                           // first time on this storage: move the old data over, or start a new family
     }
     clearTimeout(loadTimer);
-    const inc = normalize(data);
-    if (ui.phase === "app" && JSON.stringify(inc) === JSON.stringify(state)) return;
+    raw = S.clean(data, state.lang);
+    const inc = S.view(raw), same = JSON.stringify(inc) === JSON.stringify(state);
     state = inc; ls.set(LANG_KEY, state.lang);
-    if (ui.phase !== "app") { ui.phase = "app"; render(); } else safeRender();
+    if (!meta.fromCache) { settle(); applyReset(); }
+    if (ui.phase !== "app") { ui.phase = "app"; render(); } else if (!same) safeRender();
   }, err => { unsub = null; loadFailed(err && err.code); });
+}
+/* Once per session, online: create the family's record if needed, bring in anything an old app version saved, fold old entries. */
+let settled = false;
+function settle() {
+  if (settled) return; settled = true;
+  const who = user, lang = state.lang, cut = daysAgo(S.KEEP_DAYS);
+  B.settle(who.uid, (home, old, at) => {
+    if (!home) return { create: S.fromLegacy(old, lang, at) };
+    let cur = S.clean(home); const ops = old && at > cur.legacy ? S.importOps(cur, old, at, daysAgo(S.KEEP_DAYS - 5)) : [];
+    if (ops.length) { cur = S.applyOps(cur, ops); return { ops }; }     // folding can wait for the next start
+    return { ops: S.compactOps(cur, cut) };
+  }).catch(e => { settled = false; if (user === who && ui.phase === "loading") loadFailed(e && e.code); });
+}
+/* A new PIN asked for with Google starts working after 24 hours. The server's clock decides (firestore.rules). */
+let resetTried = 0;
+function applyReset() {
+  const q = raw.pinReset; if (!q || Date.now() < q.at + RESET_WAIT || Date.now() - resetTried < 60000) return;
+  resetTried = Date.now(); const who = user;
+  B.settle(who.uid, home => home && home.pinReset ? { ops: [[["pinHash"], home.pinReset.hash], [["pinReset"], DEL]] } : null)
+    .then(() => { if (user === who) lock.clear(); }).catch(() => {});
 }
 function stopFamily() {
   clearTimeout(loadTimer);
   if (unsub) { unsub(); unsub = null; }
-  const lang = state.lang; state = defaults(); state.lang = lang;
+  raw = S.fresh(state.lang); state = S.view(raw);
   Object.assign(ui, { view: "kid", kid: null, modal: null, note: "", edit: null, authTab: "in" });
 }
 function enterDemo() { ls.set(DEMO_ON, "1"); user = { uid: "demo", demo: true }; startFamily(); }
@@ -98,8 +111,6 @@ async function leave() {
 }
 
 /* ---------- game rules ---------- */
-const needFor = l => 40 + 6 * (l - 1);
-function levelInfo(xp) { let l = 1, rem = xp; while (l < 100) { const n = needFor(l); if (rem < n) return { l, rem, need: n }; rem -= n; l++; } return { l: 100, rem: 0, need: 0 }; }
 const rankOf = l => { let r = RANKS[0]; for (const x of RANKS) if (l >= x[0]) r = x; return state.lang === "en" ? r[1] : r[2]; };
 const rankAt = l => { const r = RANKS.find(x => x[0] === l); return r ? (state.lang === "en" ? r[1] : r[2]) : ""; };
 const kidById = id => state.kids.find(k => k.id === id);
@@ -112,10 +123,8 @@ const findTask = id => CATALOG.find(c => c.id === id) || state.custom.find(c => 
 const taskName = x => x.title || x[state.lang];
 const period = task => task.type === "side" ? weekKey() : today();
 const entry = (kid, task) => state.log.find(e => e.k === kid.id && e.t === task.id && (e.d === period(task) || e.day === today()));
-function award(kid, pts) {
-  const before = levelInfo(kid.xp).l; kid.xp += pts; kid.stars += pts;
-  const after = levelInfo(kid.xp).l; if (after > before) kid.stars += 10 * (after - before);
-}
+/* ops for something that is approved the moment it happens (games, bonus) */
+const instant = (kid, what, pts, cat) => { const id = uid(); return [[["log", id], S.packEntry({ k: kid.id, t: what, d: today(), day: today(), p: pts, c: cat })], [["ok", id], pts]]; };
 function streak(kid) {
   const days = new Set(state.log.filter(e => e.k === kid.id && e.s === "a" && !e.t.startsWith("game:")).map(e => e.day));
   let n = 0, i = days.has(today()) ? 0 : 1; while (days.has(daysAgo(i))) { n++; i++; } return n;
@@ -130,15 +139,14 @@ function creditGame() {
   ui.gameRes = { stars, capped: state.games.cap > 0 && left <= 0 };
   if (stars > 0) {
     const cat = G.GAMES.find(x => x.id === g.id).cat;
-    state.log.push({ id: uid(), k: kid.id, t: "game:" + g.id, d: today(), day: today(), s: "a", p: stars, c: cat });
-    award(kid, stars); save();
+    commit(instant(kid, "game:" + g.id, stars, cat));
   }
 }
 function gameCorner(kid) {
   if (!state.games.on) return "";
   const got = gameStarsToday(kid), cap = state.games.cap;
   return `<section class="card corner"><h2>${gt("corner")} <small>${cap > 0 ? gt("cornerSub")(Math.min(got, cap), cap) : gt("cornerOff")}</small></h2>
-   <div class="gtiles">${G.GAMES.map(x => `<button class="gtile" data-act="gameStart" data-id="${x.id}"><span>${x.icon}</span>${gt(x.id)}</button>`).join("")}</div></section>`;
+   <div class="gtiles">${G.GAMES.map(x => `<button class="gtile" data-act="gameStart" data-id="${x.id}"><span>${esc(x.icon)}</span>${gt(x.id)}</button>`).join("")}</div></section>`;
 }
 async function hashPin(pin) {
   const data = new TextEncoder().encode(`kids-rewards:${user.uid}:${pin}`);
@@ -227,15 +235,24 @@ function themePanel() {
    <div class="two"><button type="button" class="btn" data-act="themeReset">${t("themeReset")}</button><button type="button" class="btn sun" data-act="close">${t("themeDone")}</button></div>`;
 }
 /* Colour pickers: show each change at once, save when the child settles on a colour. */
-function themeInput(e, commit) {
+function themeInput(e, done) {
   const el = e.target.closest && e.target.closest("[data-theme-key]"); if (!el) return;
   const k = curKid(); if (!k) return;
   k.theme = Object.assign({}, pickColors(TH.colorsOf(k.theme)), { id: "custom", [el.dataset.themeKey]: el.value.toUpperCase() });
   TH.apply(k.theme);
-  if (commit) { save(); render(); }
+  if (done) { ACT.themeSave(); render(); }
 }
 document.addEventListener("input", e => themeInput(e, false));
 document.addEventListener("change", e => themeInput(e, true));
+
+const resetTime = () => new Date(state.pinReset.at + RESET_WAIT).toLocaleString(state.lang === "ar" ? "ar-u-nu-latn-ca-gregory" : "en", { weekday: "long", hour: "numeric", minute: "2-digit" });
+document.addEventListener("change", async e => {
+  const el = e.target; if (el.id !== "restore-file" || !el.files[0]) return;
+  let file = null; try { file = JSON.parse(await el.files[0].text()); } catch (x) {}
+  const ops = S.backupOps(file); el.value = "";
+  if (!ops) { toast(t("restoreBad")); return; }
+  ui.modal = { type: "restore", ops, names: S.view(S.applyOps(raw, ops)).kids.map(k => k.name).join("، "), day: String(file.saved || "").slice(0, 10) }; render();
+});
 
 /* ---------- views ---------- */
 function header() {
@@ -246,6 +263,7 @@ function header() {
   ${inApp ? (ui.view === "parent" ? `<button class="btn small sun" data-act="kids">${t("backKids")}</button>` : `<button class="btn small" data-act="theme">🎨 ${t("themeBtn")}</button><button class="btn small" data-act="gate">🔒 ${t("parents")}</button>`) : ""}
   </header>
   ${user && user.demo && ui.phase === "app" ? `<p class="note">${t("demoBadge")}</p>` : ""}
+  ${inApp && state.pinReset ? `<div class="note reset" role="status"><span>${t("resetPending")(resetTime())}</span>${ui.view === "parent" ? ` <button class="btn small danger" data-act="cancelReset">${t("resetCancel")}</button>` : ""}</div>` : ""}
   ${ui.note ? `<p class="note err" role="alert">${t(ui.note)}</p>` : ""}`;
 }
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !(window.navigator.standalone);
@@ -289,7 +307,7 @@ function pinForm(kind) {
 }
 function kidChips() {
   const cur = curKid();
-  return `<nav class="kids">${state.kids.map(k => `<button class="chip" data-act="pick" data-id="${k.id}" aria-pressed="${k.id === cur.id}"><span>${k.avatar}</span>${esc(k.name)}</button>`).join("")}</nav>`;
+  return `<nav class="kids">${state.kids.map(k => `<button class="chip" data-act="pick" data-id="${k.id}" aria-pressed="${k.id === cur.id}"><span>${esc(k.avatar)}</span>${esc(k.name)}</button>`).join("")}</nav>`;
 }
 /* Add a task, or edit one the parent added (x). */
 function taskForm(x) {
@@ -320,7 +338,7 @@ function trail(kid, L) {
   const from = Math.max(1, L - 2), to = Math.min(100, L + 8); let h = "";
   for (let i = from; i <= to; i++) {
     const mile = i % 10 === 0, cls = ["stop", i < L ? "done" : i === L ? "now" : "", mile ? "mile" : ""].join(" ");
-    h += `<li class="${cls}"><span class="dot">${i === L ? kid.avatar : i}</span><b>${i === L ? `${t("lvlShort")} ${i}` : mile ? rankAt(i) : ""}</b></li>`;
+    h += `<li class="${cls}"><span class="dot">${i === L ? esc(kid.avatar) : i}</span><b>${i === L ? `${t("lvlShort")} ${i}` : mile ? rankAt(i) : ""}</b></li>`;
   }
   if (to < 100) h += `<li class="gap" aria-hidden="true">···</li><li class="stop mile"><span class="dot">100</span><b>${t("crown")}</b></li>`;
   return `<section class="card"><h2>${t("trail")}</h2><div class="trail"><ol>${h}</ol></div></section>`;
@@ -330,7 +348,7 @@ function taskRow(kid, x) {
   const act = st === "a" ? `<span class="state">✓ ${t("approved")}</span>`
     : st === "p" ? `<span class="state">⏳ ${t("waiting")}</span><button class="btn ghost small" data-act="unclaim" data-id="${e.id}">${t("undo")}</button>`
     : `<button class="btn ${x.type === "side" ? "grape" : "sun"}" data-act="claim" data-id="${x.id}">${t("done")}</button>`;
-  return `<li class="task ${st === "a" ? "ok" : st === "p" ? "wait" : ""}"><span class="ico">${x.icon}</span>
+  return `<li class="task ${st === "a" ? "ok" : st === "p" ? "wait" : ""}"><span class="ico">${esc(x.icon)}</span>
    <div><h3>${esc(taskName(x))}</h3><div class="meta"><span class="pill c-${x.cat}">${t(x.cat)}</span><span class="pts">+${x.pts} ★</span></div></div>
    <div class="act">${act}</div>${sayBtn("t:" + x.id, taskName(x))}</li>`;
 }
@@ -338,11 +356,11 @@ function kidView() {
   const kid = curKid(), li = levelInfo(kid.xp), all = tasksFor(kid), main = all.filter(x => x.type === "main"), side = all.filter(x => x.type === "side");
   const doneN = main.filter(x => { const e = entry(kid, x); return e && e.s === "a"; }).length, pct = li.need ? Math.round(li.rem / li.need * 100) : 100;
   return `${kidChips()}
-  <section class="card hero"><div class="avatar">${kid.avatar}</div>
+  <section class="card hero"><div class="avatar">${esc(kid.avatar)}</div>
    <div class="hero-top"><div><h1>${esc(kid.name)}</h1><div class="rank">${rankOf(li.l)}</div></div>
     <div class="lvl"><small>${t("level")}</small>${li.l}</div></div>
    <div class="bar"><div class="track"><div class="fill" style="width:${pct}%"></div></div><p>${li.need ? t("toNext")(li.rem, li.need) : t("top")}</p></div>
-   <div class="stats"><span class="stat">★ ${kid.stars} ${t("stars")}</span><span class="stat">🔥 ${streak(kid)} ${t("streak")}</span></div>
+   <div class="stats"><span class="stat">★ ${Math.max(0, kid.stars)} ${t("stars")}</span><span class="stat">🔥 ${streak(kid)} ${t("streak")}</span></div>
   </section>
   ${trail(kid, li.l)}
   <section class="card"><h2>${t("today")} <small>${t("todaySub")(doneN, main.length)}</small></h2><ul class="tasks">${main.map(x => taskRow(kid, x)).join("")}</ul></section>
@@ -350,7 +368,7 @@ function kidView() {
   ${gameCorner(kid)}
   <section class="card"><h2>${t("shop")} <small>${t("shopSub")}</small></h2><div class="shop">${state.rewards.map(r => {
     const short = r.cost - kid.stars;
-    return `<div class="prize"><div class="ttl"><span class="ico">${r.icon || "🎁"}</span>${sayBtn("r:" + r.id, taskName(r))}</div><h3>${esc(taskName(r))}</h3><span class="pts">★ ${r.cost}</span>
+    return `<div class="prize"><div class="ttl"><span class="ico">${esc(r.icon || "🎁")}</span>${sayBtn("r:" + r.id, taskName(r))}</div><h3>${esc(taskName(r))}</h3><span class="pts">★ ${r.cost}</span>
     ${short > 0 ? `<span class="muted">${t("need")(short)}</span>` : `<button class="btn leaf small" data-act="buy" data-id="${r.id}">${t("get")}</button>`}</div>`;
   }).join("")}</div></section>`;
 }
@@ -360,29 +378,29 @@ function parentView() {
   const since = daysAgo(6), opt = (arr, f) => arr.map(f).join("");
   return `
   <section class="card"><h2>${t("approvals")}</h2>
-   ${pend.length ? pend.map(e => { const k = kidById(e.k); return `<div class="row"><span class="big-ico">${k.avatar}</span><div class="grow"><strong>${esc(k.name)}</strong><br>${esc(logName(e))} <span class="pts">+${e.p} ★</span></div>
+   ${pend.length ? pend.map(e => { const k = kidById(e.k); return `<div class="row"><span class="big-ico">${esc(k.avatar)}</span><div class="grow"><strong>${esc(k.name)}</strong><br>${esc(logName(e))} <span class="pts">+${e.p} ★</span></div>
     <button class="btn leaf small" data-act="approve" data-id="${e.id}">${t("approve")}</button><button class="btn small" data-act="reject" data-id="${e.id}">${t("reject")}</button></div>`; }).join("")
     + (pend.length > 1 ? `<p><button class="btn sun" data-act="approveAll">${t("approveAll")}</button></p>` : "") : `<p class="muted">${t("noApprovals")}</p>`}
   </section>
-  ${due.length ? `<section class="card"><h2>${t("deliver")}</h2>${due.map(r => { const k = kidById(r.k); return `<div class="row"><span class="big-ico">${k.avatar}</span><div class="grow"><strong>${esc(k.name)}</strong><br>${esc(r.title)}</div><button class="btn small leaf" data-act="given" data-id="${r.id}">${t("given")}</button></div>`; }).join("")}</section>` : ""}
+  ${due.length ? `<section class="card"><h2>${t("deliver")}</h2>${due.map(r => { const k = kidById(r.k); return `<div class="row"><span class="big-ico">${esc(k.avatar)}</span><div class="grow"><strong>${esc(k.name)}</strong><br>${esc(r.title)}</div><button class="btn small leaf" data-act="given" data-id="${r.id}">${t("given")}</button></div>`; }).join("")}</section>` : ""}
   <section class="card"><h2>${t("bonus")} <small>${t("bonusSub")}</small></h2>${kidChips()}
    <div class="row">${BONUS.map(b => `<button class="btn small" data-act="bonus" data-id="${b}">${t(b)} +10 ★</button>`).join("")}</div></section>
   <section class="card"><h2>${t("week")} <small>${t("weekSub")}</small></h2>
    ${state.kids.map(k => { const sums = {}; CATS.forEach(c => sums[c] = 0); state.log.forEach(e => { if (e.k === k.id && e.s === "a" && e.day >= since && sums[e.c] !== undefined) sums[e.c] += e.p; });
     const max = Math.max(50, ...Object.values(sums));
-    return `<div class="row block"><strong>${k.avatar} ${esc(k.name)}</strong>${CATS.map(c => `<div class="meter"><span>${t(c)}</span><div><i style="width:${sums[c] / max * 100}%;background:${CATCOLOR[c]}"></i></div><span>${sums[c]}</span></div>`).join("")}</div>`; }).join("")}
+    return `<div class="row block"><strong>${esc(k.avatar)} ${esc(k.name)}</strong>${CATS.map(c => `<div class="meter"><span>${t(c)}</span><div><i style="width:${sums[c] / max * 100}%;background:${CATCOLOR[c]}"></i></div><span>${sums[c]}</span></div>`).join("")}</div>`; }).join("")}
   </section>
   <section class="card"><h2>${t("children")}</h2>
-   ${state.kids.map(k => `<div class="row"><span class="big-ico">${k.avatar}</span><div class="grow"><strong>${esc(k.name)}</strong> · ${k.age} ${t("years")}<br><span class="muted">${t("level")} ${levelInfo(k.xp).l} · ★ ${k.stars}</span></div><button class="btn small" data-act="delKid" data-id="${k.id}">${t("remove")}</button></div>`).join("")}
+   ${state.kids.map(k => `<div class="row"><span class="big-ico">${esc(k.avatar)}</span><div class="grow"><strong>${esc(k.name)}</strong> · ${k.age} ${t("years")}<br><span class="muted">${t("level")} ${levelInfo(k.xp).l} · ★ ${Math.max(0, k.stars)}</span></div><button class="btn small" data-act="delKid" data-id="${k.id}">${t("remove")}</button></div>`).join("")}
    <details><summary>${t("addChild")}</summary>${kidForm()}</details></section>
   <section class="card"><h2>${t("tasksFor")(esc(kid.name))} <small>${t("tasksSub")}</small></h2>
    ${tasksFor(kid, true).map(x => { const custom = !!x.title, off = state.hidden.includes(x.id);
     if (custom && ui.edit === x.id) return `<div class="row block editing">${taskForm(x)}</div>`;
-    return `<div class="row"><span>${x.icon}</span><div class="grow">${esc(taskName(x))} <span class="muted">· ${t(x.type === "side" ? "sideT" : "main")} · +${x.pts}</span></div>
+    return `<div class="row"><span>${esc(x.icon)}</span><div class="grow">${esc(taskName(x))} <span class="muted">· ${t(x.type === "side" ? "sideT" : "main")} · +${x.pts}</span></div>
     ${custom ? `<button class="btn small" data-act="editTask" data-id="${x.id}">${t("edit")}</button><button class="btn small" data-act="delTask" data-id="${x.id}">${t("del")}</button>` : `<button class="btn small ${off ? "" : "sun"}" data-act="toggleTask" data-id="${x.id}" aria-pressed="${!off}">${t(off ? "off" : "on")}</button>`}</div>`; }).join("")}
    <details><summary>${t("newTask")}</summary>${taskForm()}</details></section>
   <section class="card"><h2>${t("rewards")}</h2>
-   ${state.rewards.map(r => `<div class="row"><span>${r.icon || "🎁"}</span><div class="grow">${esc(taskName(r))} <span class="muted">· ★ ${r.cost}</span></div><button class="btn small" data-act="delReward" data-id="${r.id}">${t("del")}</button></div>`).join("")}
+   ${state.rewards.map(r => `<div class="row"><span>${esc(r.icon || "🎁")}</span><div class="grow">${esc(taskName(r))} <span class="muted">· ★ ${r.cost}</span></div><button class="btn small" data-act="delReward" data-id="${r.id}">${t("del")}</button></div>`).join("")}
    <details><summary>${t("newReward")}</summary><form class="form" data-form="reward">
     <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off"></label>
     <label>${t("cost")}<input name="cost" type="number" min="10" max="5000" step="10" value="100" required></label>
@@ -396,6 +414,8 @@ function parentView() {
    <div class="row"><button class="btn small" data-act="changePin">${t("changePin")}</button>
     <button class="btn small" data-act="signOut">${t(user.demo ? "leaveDemo" : "signOut")}</button>
     <button class="btn small danger" data-act="delAcc">${t("deleteAcc")}</button></div>
+   <h3>${t("backupTitle")}</h3><p class="muted">${t("backupSub")}</p>
+   <div class="row"><button class="btn small" data-act="backup">${t("backup")}</button><label class="btn small file">${t("restore")}<input id="restore-file" type="file" accept="application/json,.json"></label></div>
    <p><a href="privacy.html">${t("privacy")}</a> · <span class="muted">v${APP_VERSION}</span></p></section>`;
 }
 function modalHTML() {
@@ -416,6 +436,8 @@ function modalHTML() {
   // Not a password field on purpose: browsers fill saved passwords into those, which would let a child through.
   const typedPw = `<form class="stack" data-form="reauthPin" autocomplete="off"><input name="typed" type="text" class="secret" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" aria-label="${t("password")}" placeholder="${t("password")}" dir="ltr"><button class="btn sun" type="submit" ${ui.busy ? "disabled" : ""}>${t("confirm")}</button></form>`;
   if (m.type === "pinForgot") body = `<h2>${t("pinForgot")}</h2><p>${t(B.googleOnly(user) ? "pinForgotGoogle" : "pinForgotSub")}</p>${err}${B.googleOnly(user) ? `<button class="btn sun" data-act="reauthPin">${t("confirmGoogle")}</button>` : typedPw}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
+  if (m.type === "pinDelay") body = `<h2>${t("pinSetTitle")}</h2><p>${t("resetWait")}</p>${pinForm("pinDelay")}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
+  if (m.type === "restore") body = `<h2>${t("restore")}</h2><p>${esc(t("restoreAsk")(m.names, m.day))}</p><div class="two"><button class="btn danger" data-act="restoreYes">${t("yes")}</button><button class="btn sun" data-act="close">${t("no")}</button></div>`;
   if (m.type === "pinSet") body = `<h2>${t("pinSetTitle")}</h2>${pinForm("pinChange")}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
   if (m.type === "delAcc") body = user.demo
     ? `<h2>${t("deleteAcc")}</h2><p>${t("deleteDemoAsk")}</p><div class="two"><button class="btn danger" data-act="delDemo">${t("deleteForever")}</button><button class="btn sun" data-act="close">${t("cancel")}</button></div>`
@@ -423,7 +445,7 @@ function modalHTML() {
       : `<form class="stack" data-form="delAccGo"><input name="password" type="password" required autocomplete="current-password" placeholder="${t("password")}" aria-label="${t("password")}" dir="ltr"><button class="btn danger" type="submit" ${ui.busy ? "disabled" : ""}>${t("deleteForever")}</button></form>`}
       <button class="btn ghost" data-act="close">${t("cancel")}</button>`;
   if (m.type === "up") body = `<h2>${t("levelUp")}</h2><div class="big">${m.level}</div><p>${rankOf(m.level)}<br>${t("levelUpSub")(m.level)}</p><button class="btn sun" data-act="seen">${t("hooray")}</button>`;
-  if (m.type === "buy") body = `<h2>${m.icon}</h2><p>${esc(t("buyAsk")(m.title, m.cost))}</p><div class="two"><button class="btn leaf" data-act="buyYes">${t("yes")}</button><button class="btn" data-act="close">${t("no")}</button></div>`;
+  if (m.type === "buy") body = `<h2>${esc(m.icon)}</h2><p>${esc(t("buyAsk")(m.title, m.cost))}</p><div class="two"><button class="btn leaf" data-act="buyYes">${t("yes")}</button><button class="btn" data-act="close">${t("no")}</button></div>`;
   if (m.type === "delKid") body = `<p>${esc(t("delAsk")(m.name))}</p><div class="two"><button class="btn danger" data-act="delKidYes">${t("yes")}</button><button class="btn sun" data-act="close">${t("no")}</button></div>`;
   if (m.type === "theme") body = themePanel();
   return `<div class="veil"><div class="dialog${m.type === "theme" ? " theme" : ""}" role="dialog" aria-modal="true">${body}</div></div>`;
@@ -471,13 +493,13 @@ async function busy(fn) {
 
 /* ---------- actions ---------- */
 const ACT = {
-  lang() { state.lang = state.lang === "ar" ? "en" : "ar"; ls.set(LANG_KEY, state.lang); if (ui.phase === "app") save(); },
+  lang() { const l = state.lang === "ar" ? "en" : "ar"; if (!commit([[["lang"], l]])) { raw.lang = state.lang = l; ls.set(LANG_KEY, l); } },
   tab(id) { ui.authTab = id; ui.msg = null; },
   demo() { ui.msg = null; enterDemo(); },
   google() { return busy(() => B.google(state.lang)); },
   install() { if (installEvt) { installEvt.prompt(); installEvt = null; } },
   pick(id) { ui.kid = id; ls.set(kidKey(), id); },
-  gate() { ui.msg = null; ui.modal = { type: "gate" }; },
+  gate() { ui.msg = null; ui.modal = { type: "gate" }; if (!user.demo) applyReset(); },
   kids() { ui.view = "kid"; ui.edit = null; },
   close() { ui.modal = null; ui.msg = null; },
   pinForgot() {
@@ -485,29 +507,40 @@ const ACT = {
     if (user.demo) { ui.modal = { type: "pinSet" }; return; }
     ui.modal = { type: "pinForgot" };
   },
-  reauthPin() { return busy(async () => { await B.reauth(); ui.modal = { type: "pinSet" }; }); },
+  reauthPin() { return busy(async () => { await B.reauth(); ui.modal = { type: "pinDelay" }; }); },
   changePin() { ui.msg = null; ui.modal = { type: "pinSet" }; },
   signOut() { return leave(); },
   retryLoad() { startFamily(); },
   delAcc() { ui.msg = null; ui.modal = { type: "delAcc" }; },
-  delDemo() { ls.del(DEMO_KEY); ui.modal = null; return leave(); },
+  delDemo() { ls.del(DEMO_KEY); ls.del(DEMO_OLD); ui.modal = null; return leave(); },
   delAccGo() { return deleteAll(); },
-  claim(id) { const kid = curKid(), x = findTask(id); if (!x || entry(kid, x)) return; state.log.push({ id: uid(), k: kid.id, t: x.id, d: period(x), day: today(), s: "p", p: x.pts, c: x.cat }); save(); },
-  unclaim(id) { state.log = state.log.filter(e => !(e.id === id && e.s === "p")); save(); },
-  approve(id) { const e = state.log.find(x => x.id === id && x.s === "p"); if (!e) return; const k = kidById(e.k); e.s = "a"; if (k) award(k, e.p); save(); },
-  approveAll() { state.log.filter(e => e.s === "p").forEach(e => { const k = kidById(e.k); if (k) { e.s = "a"; award(k, e.p); } }); save(); },
+  claim(id) {
+    const kid = curKid(), x = findTask(id); if (!x || entry(kid, x)) return;
+    const d = period(x), e = S.claimId(kid.id, x.id, d);
+    commit([[["log", e], S.packEntry({ k: kid.id, t: x.id, d, day: today(), p: x.pts, c: x.cat })], [["off", e], DEL]]);
+  },
+  unclaim(id) { if (state.log.some(e => e.id === id && e.s === "p")) commit([[["off", id], true]]); },
+  approve(id) { const e = state.log.find(x => x.id === id && x.s === "p"); if (e) commit([[["ok", id], e.p]]); },
+  approveAll() { commit(state.log.filter(e => e.s === "p" && kidById(e.k)).map(e => [["ok", e.id], e.p])); },
   reject(id) { ACT.unclaim(id); },
-  bonus(id) { const k = curKid(); state.log.push({ id: uid(), k: k.id, t: "bonus:" + id, d: today(), day: today(), s: "a", p: 10, c: id === "effort" ? "smart" : id === "helping" ? "social" : "morals" }); award(k, 10); save(); toast(`${k.name} +10 ★`); },
-  seen() { const k = curKid(); k.seen = levelInfo(k.xp).l; ui.modal = null; save(); },
+  bonus(id) { const k = curKid(); commit(instant(k, "bonus:" + id, 10, id === "effort" ? "smart" : id === "helping" ? "social" : "morals")); toast(`${k.name} +10 ★`); },
+  seen() { const k = curKid(); ui.modal = null; commit([[["kids", k.id, "seen"], levelInfo(k.xp).l]]); },
   buy(id) { const r = state.rewards.find(x => x.id === id); if (r) ui.modal = { type: "buy", id, icon: r.icon || "🎁", title: taskName(r), cost: r.cost }; },
-  buyYes() { const m = ui.modal, k = curKid(); ui.modal = null; if (!m || k.stars < m.cost) return; k.stars -= m.cost; state.redeem.push({ id: uid(), k: k.id, title: m.title, cost: m.cost, day: today(), given: false }); save(); toast(t("bought")); },
-  given(id) { const r = state.redeem.find(x => x.id === id); if (r) { r.given = true; save(); } },
+  buyYes() { const m = ui.modal, k = curKid(); ui.modal = null; if (!m || k.stars < m.cost) return; commit([[["redeem", uid()], { k: k.id, title: m.title, cost: m.cost, day: today(), given: false }]]); toast(t("bought")); },
+  given(id) { if (state.redeem.some(x => x.id === id)) commit([[["redeem", id, "given"], true]]); },
   delKid(id) { const k = kidById(id); if (k) ui.modal = { type: "delKid", id, name: k.name }; },
-  delKidYes() { const id = ui.modal.id; ui.modal = null; state.kids = state.kids.filter(k => k.id !== id); state.log = state.log.filter(e => e.k !== id); state.redeem = state.redeem.filter(e => e.k !== id); state.custom = state.custom.filter(c => c.kid !== id); if (ui.kid === id) ui.kid = null; save(); },
-  toggleTask(id) { state.hidden = state.hidden.includes(id) ? state.hidden.filter(x => x !== id) : state.hidden.concat(id); save(); },
+  delKidYes() {
+    const id = ui.modal.id, ops = [[["kids", id], { gone: true }]]; ui.modal = null;
+    for (const e in raw.log) if (raw.log[e].split("|")[0] === id) for (const m of ["log", "ok", "off"]) if (e in raw[m]) ops.push([[m, e], DEL]);
+    for (const x in raw.redeem) if (raw.redeem[x].k === id) ops.push([["redeem", x], DEL]);
+    state.custom.forEach(c => { if (c.kid === id) ops.push([["custom", c.id], { gone: true }]); });
+    if (ui.kid === id) ui.kid = null;
+    commit(ops);
+  },
+  toggleTask(id) { commit([[["hidden", id], state.hidden.includes(id) ? DEL : true]]); },
   editTask(id) { ui.edit = id || null; },
-  delTask(id) { state.custom = state.custom.filter(c => c.id !== id); state.log = state.log.filter(e => !(e.t === id && e.s === "p")); save(); },
-  delReward(id) { state.rewards = state.rewards.filter(r => r.id !== id); save(); },
+  delTask(id) { commit([[["custom", id], { gone: true }], ...state.log.filter(e => e.t === id && e.s === "p").map(e => [["off", e.id], true])]); },
+  delReward(id) { commit([[["rewards", id], { gone: true }]]); },
   gameStart(id) { ui.game = G.newGame(id, curKid().age, state.lang); ui.gameRes = null; voice.question(); },
   gameAgain() { ui.game = G.newGame(ui.game.id, curKid().age, state.lang); ui.gameRes = null; voice.question(); },
   gameClose() { ui.game = null; ui.gameRes = null; voice.stop(); },
@@ -526,10 +559,17 @@ const ACT = {
     if (x) speak(taskName(x));
   },
   theme() { ui.msg = null; ui.modal = { type: "theme" }; },
-  themePick(id) { const th = TH.THEMES.find(x => x.id === id), k = curKid(); if (!th || !k) return; k.theme = { id: th.id, ...pickColors(th) }; save(); },
-  themeReset() { const k = curKid(); if (k) { delete k.theme; save(); } },
-  gamesToggle() { state.games.on = !state.games.on; save(); },
-  gamesCap(n) { state.games.cap = Number(n); save(); }
+  themePick(id) { const th = TH.THEMES.find(x => x.id === id), k = curKid(); if (!th || !k) return; k.theme = { id: th.id, ...pickColors(th) }; ACT.themeSave(); },
+  themeSave() { const k = curKid(); if (k && TH.valid(k.theme)) commit([[["kids", k.id, "theme"], { ...k.theme }]]); },
+  themeReset() { const k = curKid(); if (k) commit([[["kids", k.id, "theme"], DEL]]); },
+  gamesToggle() { commit([[["games", "on"], !state.games.on]]); },
+  gamesCap(n) { commit([[["games", "cap"], Number(n)]]); },
+  cancelReset() { commit([[["pinReset"], DEL]]); toast(t("resetCancelled")); },
+  backup() {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S.toBackup(raw))], { type: "application/json" }));
+    a.download = `kids-rewards-${today()}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
+  restoreYes() { const m = ui.modal; ui.modal = null; ui.kid = null; if (m && commit(m.ops)) toast(t("restored")); }
 };
 function deleteAll(pw) {
   return busy(async () => {
@@ -554,8 +594,13 @@ const FORM = {
     await busy(async () => { await B.resetPassword(f.email.trim(), state.lang); ui.msg = { ok: true, text: t("resetSent") }; });
     if (ui.msg && ui.msg.ok) render();
   },
-  async pinSet(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); save(); toast(t("pinSaved")); },
-  async pinChange(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); ui.modal = null; ui.view = "parent"; lock.clear(); save(); toast(t("pinSaved")); },
+  async pinSet(f) { if (state.pinHash || !checkPins(f)) return; ui.msg = null; commit([[["pinHash"], await hashPin(f.pin)]]); toast(t("pinSaved")); },
+  async pinChange(f) {
+    if (!checkPins(f)) return; ui.msg = null; const h = await hashPin(f.pin);
+    if (raw.pinReset) commit([[["pinReset"], DEL]]);
+    commit([[["pinHash"], h]]); ui.modal = null; ui.view = "parent"; lock.clear(); toast(t("pinSaved"));
+  },
+  async pinDelay(f) { if (!checkPins(f)) return; ui.msg = null; commit([[["pinReset"], { hash: await hashPin(f.pin), at: NOW }]]); ui.modal = null; toast(t("resetAsked")); },
   async gate(f) {
     if (lock.left() > 0) return;
     if (await hashPin(f.pin || "") === state.pinHash) { ui.modal = null; ui.msg = null; lock.clear(); ui.view = "parent"; window.scrollTo(0, 0); return; }
@@ -563,14 +608,14 @@ const FORM = {
   },
   async reauthPin(f) { await busy(async () => { await B.reauth(f.typed); ui.modal = { type: "pinSet" }; }); },
   async delAccGo(f) { await deleteAll(f.password); },
-  kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const k = { id: uid(), name, age, avatar: f.avatar || AVATARS[0], xp: 0, stars: 0, seen: 1 }; state.kids.push(k); ui.kid = k.id; ls.set(kidKey(), k.id); save(); },
-  task(f) { const title = f.title.trim(); if (!title) return; state.custom.push({ id: "u" + uid(), icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || 10, type: f.type, kid: f.kid }); save(); toast(t("saved")); },
+  kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const id = uid(); ui.kid = id; ls.set(kidKey(), id); commit([[["kids", id], { name, age, avatar: AVATARS.includes(f.avatar) ? f.avatar : AVATARS[0], seen: 1, base: { xp: 0, stars: 0 } }]]); },
+  task(f) { const title = f.title.trim(); if (!title) return; commit([[["custom", "u" + uid()], { icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || 10, type: f.type, kid: f.kid }]]); toast(t("saved")); },
   taskEdit(f) {
     const x = state.custom.find(c => c.id === f.id), title = f.title.trim(); if (!title) return;
     ui.edit = null; if (!x) return;
-    Object.assign(x, { icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || x.pts, type: f.type, kid: f.kid }); save(); toast(t("saved"));
+    commit([[["custom", x.id], { icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || x.pts, type: f.type, kid: f.kid }]]); toast(t("saved"));
   },
-  reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; state.rewards.push({ id: "u" + uid(), icon: "🎁", title, cost }); state.rewards.sort((a, b) => a.cost - b.cost); save(); toast(t("saved")); }
+  reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; commit([[["rewards", "u" + uid()], { icon: "🎁", title, cost }]]); toast(t("saved")); }
 };
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]"); if (!b || b.disabled) return;

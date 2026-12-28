@@ -239,3 +239,5 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 /* a typed secret that is not a password field, so browsers do not fill it in */
 .secret{-webkit-text-security:disc;text-security:disc}
 .row.editing{background:var(--sun-soft);border-radius:18px;padding:12px}
+.note.reset{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.btn.file{position:relative;overflow:hidden}.btn.file input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
