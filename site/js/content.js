@@ -22,7 +22,7 @@ en:{brand:"Kids Rewards",listen:n=>`Listen: ${n}`,noVoice:"Sorry, read-aloud is 
  lvlShort:"Lv",bonusLog:"Bonus",crown:"Crown",
  /* landing and accounts */
  tagline:"Grow good habits, one star at a time.",
- features:["Daily missions for ages 3 to 12, in Arabic and English","Levels, streaks and a reward shop children love","Mini games for numbers, memory, logic and good manners","A private parents’ area protected by a PIN"],
+ features:["Daily missions for ages 3 and up, in Arabic and English","Levels, streaks and a reward shop children love","Mini games for numbers, memory, logic and good manners","A private parents’ area protected by a PIN"],
  signIn:"Sign in",signUp:"Create account",email:"Email",password:"Password",password2:"Confirm password",parentName:"Your name",
  pwHint:"At least 8 characters",forgot:"Forgot password?",google:"Continue with Google",or:"or",
  resetTitle:"Reset your password",resetSub:"We will email you a link to choose a new password.",sendLink:"Send link",backSignIn:"Back to sign in",
@@ -72,7 +72,7 @@ ar:{brand:"مكافآت الأبطال",listen:n=>`استمع: ${n}`,noVoice:"ع
  offline:"أنت غير متصل. التغييرات محفوظة على هذا الجهاز وستُزامن عند عودة الاتصال.",denied:"تعذّر حفظ التغييرات. سجّل الدخول مرة أخرى.",
  lvlShort:"م",bonusLog:"مكافأة فورية",crown:"التاج",
  tagline:"نغرس العادات الحسنة، نجمةً بعد نجمة.",
- features:["مهام يومية للأعمار من 3 إلى 12 سنة، بالعربية والإنجليزية","مستويات وسلاسل أيام ومتجر مكافآت يحبه الأطفال","ألعاب مصغّرة للأرقام والذاكرة والمنطق والأخلاق","قسم خاص بالوالدين محمي برمز سري"],
+ features:["مهام يومية للأعمار من 3 سنوات فما فوق، بالعربية والإنجليزية","مستويات وسلاسل أيام ومتجر مكافآت يحبه الأطفال","ألعاب مصغّرة للأرقام والذاكرة والمنطق والأخلاق","قسم خاص بالوالدين محمي برمز سري"],
  signIn:"تسجيل الدخول",signUp:"إنشاء حساب",email:"البريد الإلكتروني",password:"كلمة المرور",password2:"تأكيد كلمة المرور",parentName:"اسمك",
  pwHint:"8 أحرف على الأقل",forgot:"نسيت كلمة المرور؟",google:"المتابعة بحساب Google",or:"أو",
  resetTitle:"استعادة كلمة المرور",resetSub:"سنرسل إلى بريدك رابطًا لاختيار كلمة مرور جديدة.",sendLink:"إرسال الرابط",backSignIn:"العودة لتسجيل الدخول",

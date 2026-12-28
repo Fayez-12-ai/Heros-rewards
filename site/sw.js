@@ -1,5 +1,5 @@
 /* Offline support. Bump VERSION whenever you publish changes. */
-const VERSION = "kr-v10";
+const VERSION = "kr-v11";
 const AUDIO = "kr-audio-1";   // recorded voices never change: kept across versions
 const SHELL = ["./", "index.html", "styles.css", "privacy.html", "manifest.webmanifest",
   "js/main.js", "js/content.js", "js/backend.js", "js/firebase-config.js", "js/games.js", "js/theme.js", "js/store.js", "js/speech.js",
