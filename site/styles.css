@@ -235,3 +235,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 .optrow .opt{flex:1;min-width:0}
 .optrow .say{align-self:center}
 .ghead [data-act=gmute]{font-size:1.1rem}
+
+/* a typed secret that is not a password field, so browsers do not fill it in */
+.secret{-webkit-text-security:disc;text-security:disc}
+.row.editing{background:var(--sun-soft);border-radius:18px;padding:12px}

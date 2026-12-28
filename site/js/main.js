@@ -24,7 +24,7 @@ const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return 
 /* ---------- state ---------- */
 let state = defaults();
 state.lang = ls.get(LANG_KEY) === "en" ? "en" : "ar";
-const ui = { phase: "boot", view: "kid", kid: null, modal: null, authTab: "in", msg: null, busy: false, note: "", fails: 0, lockUntil: 0, game: null, gameRes: null };
+const ui = { phase: "boot", view: "kid", kid: null, modal: null, authTab: "in", msg: null, busy: false, note: "", game: null, gameRes: null };
 let user = null, unsub = null, deferred = false, installEvt = null, serverOk = false;
 const t = k => T[state.lang][k];
 
@@ -88,7 +88,7 @@ function stopFamily() {
   clearTimeout(loadTimer);
   if (unsub) { unsub(); unsub = null; }
   const lang = state.lang; state = defaults(); state.lang = lang;
-  Object.assign(ui, { view: "kid", kid: null, modal: null, note: "", fails: 0, lockUntil: 0, authTab: "in" });
+  Object.assign(ui, { view: "kid", kid: null, modal: null, note: "", edit: null, authTab: "in" });
 }
 function enterDemo() { ls.set(DEMO_ON, "1"); user = { uid: "demo", demo: true }; startFamily(); }
 async function leave() {
@@ -111,7 +111,7 @@ function tasksFor(kid, all) {
 const findTask = id => CATALOG.find(c => c.id === id) || state.custom.find(c => c.id === id);
 const taskName = x => x.title || x[state.lang];
 const period = task => task.type === "side" ? weekKey() : today();
-const entry = (kid, task) => state.log.find(e => e.k === kid.id && e.t === task.id && e.d === period(task));
+const entry = (kid, task) => state.log.find(e => e.k === kid.id && e.t === task.id && (e.d === period(task) || e.day === today()));
 function award(kid, pts) {
   const before = levelInfo(kid.xp).l; kid.xp += pts; kid.stars += pts;
   const after = levelInfo(kid.xp).l; if (after > before) kid.stars += 10 * (after - before);
@@ -145,6 +145,21 @@ async function hashPin(pin) {
   const h = await crypto.subtle.digest("SHA-256", data);
   return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
+/* Wrong-PIN counter. Kept on the device, so refreshing or reopening the app does not clear it. */
+const LOCK_STEPS = [60000, 300000, 900000];       // 1, 5, then 15 minutes
+const lock = {
+  key: () => "kr-lock:" + (user ? user.uid : ""),
+  read() { let v = null; try { v = JSON.parse(ls.get(lock.key())); } catch (e) {} return Object.assign({ fails: 0, rounds: 0, until: 0, len: 0 }, v || {}); },
+  left() { const v = lock.read(); return Math.max(0, Math.min(v.until - Date.now(), v.len)); },   // capped, in case the clock was moved back
+  fail() {
+    const v = lock.read(); v.fails++;
+    if (v.fails >= 5) { v.len = LOCK_STEPS[Math.min(v.rounds, LOCK_STEPS.length - 1)]; v.until = Date.now() + v.len; v.rounds++; v.fails = 0; }
+    ls.set(lock.key(), JSON.stringify(v));
+  },
+  clear() { ls.del(lock.key()); }
+};
+const lockText = ms => { const s = Math.ceil(ms / 1000); return t("pinLocked")(`${Math.floor(s / 60)}:${pad(s % 60)}`); };
+setInterval(() => { const el = $("#lock-left"); if (!el) return; const ms = lock.left(); if (ms > 0) el.textContent = lockText(ms); else render(); }, 1000);
 const errText = e => { const m = t("err"); return m[e && e.code] || m.generic; };
 
 /* ---------- read aloud ---------- */
@@ -276,6 +291,20 @@ function kidChips() {
   const cur = curKid();
   return `<nav class="kids">${state.kids.map(k => `<button class="chip" data-act="pick" data-id="${k.id}" aria-pressed="${k.id === cur.id}"><span>${k.avatar}</span>${esc(k.name)}</button>`).join("")}</nav>`;
 }
+/* Add a task, or edit one the parent added (x). */
+function taskForm(x) {
+  const opt = (arr, f) => arr.map(f).join(""), sel = c => c ? "selected" : "", v = x || { cat: CATS[0], pts: 10, type: "main", kid: "all" };
+  const icons = x && !ICONS.includes(x.icon) ? [x.icon, ...ICONS] : ICONS, pts = [5, 10, 15, 20, 25, 30, 40, 50];
+  return `<form class="form" data-form="${x ? "taskEdit" : "task"}" ${x ? `data-key="${esc(x.id)}"` : ""}>
+    ${x ? `<input type="hidden" name="id" value="${esc(x.id)}">` : ""}
+    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off" value="${esc(v.title)}"></label>
+    <label>${t("icon")}<select name="icon">${opt(icons, i => `<option ${sel(i === v.icon)}>${esc(i)}</option>`)}</select></label>
+    <label>${t("category")}<select name="cat">${opt(CATS, c => `<option value="${c}" ${sel(c === v.cat)}>${t(c)}</option>`)}</select></label>
+    <label>${t("points")}<select name="pts">${opt(pts, p => `<option ${sel(p === v.pts)}>${p}</option>`)}</select></label>
+    <label>${t("type")}<select name="type"><option value="main" ${sel(v.type === "main")}>${t("main")}</option><option value="side" ${sel(v.type === "side")}>${t("sideT")}</option></select></label>
+    <label>${t("forWho")}<select name="kid"><option value="all">${t("everyone")}</option>${opt(state.kids, k => `<option value="${k.id}" ${sel(k.id === v.kid)}>${esc(k.name)}</option>`)}</select></label>
+    <button class="btn sun" type="submit">${t(x ? "save" : "add")}</button>${x ? `<button class="btn" type="button" data-act="editTask" data-id="">${t("cancel")}</button>` : ""}</form>`;
+}
 function kidForm() {
   return `<form class="form" data-form="kid">
    <label>${t("name")}<input name="name" required maxlength="20" autocomplete="off"></label>
@@ -348,16 +377,10 @@ function parentView() {
    <details><summary>${t("addChild")}</summary>${kidForm()}</details></section>
   <section class="card"><h2>${t("tasksFor")(esc(kid.name))} <small>${t("tasksSub")}</small></h2>
    ${tasksFor(kid, true).map(x => { const custom = !!x.title, off = state.hidden.includes(x.id);
+    if (custom && ui.edit === x.id) return `<div class="row block editing">${taskForm(x)}</div>`;
     return `<div class="row"><span>${x.icon}</span><div class="grow">${esc(taskName(x))} <span class="muted">· ${t(x.type === "side" ? "sideT" : "main")} · +${x.pts}</span></div>
-    ${custom ? `<button class="btn small" data-act="delTask" data-id="${x.id}">${t("del")}</button>` : `<button class="btn small ${off ? "" : "sun"}" data-act="toggleTask" data-id="${x.id}" aria-pressed="${!off}">${t(off ? "off" : "on")}</button>`}</div>`; }).join("")}
-   <details><summary>${t("newTask")}</summary><form class="form" data-form="task">
-    <label>${t("title")}<input name="title" required maxlength="60" autocomplete="off"></label>
-    <label>${t("icon")}<select name="icon">${opt(ICONS, i => `<option>${i}</option>`)}</select></label>
-    <label>${t("category")}<select name="cat">${opt(CATS, c => `<option value="${c}">${t(c)}</option>`)}</select></label>
-    <label>${t("points")}<select name="pts">${opt([5, 10, 15, 20, 25, 30, 40, 50], p => `<option ${p === 10 ? "selected" : ""}>${p}</option>`)}</select></label>
-    <label>${t("type")}<select name="type"><option value="main">${t("main")}</option><option value="side">${t("sideT")}</option></select></label>
-    <label>${t("forWho")}<select name="kid"><option value="all">${t("everyone")}</option>${opt(state.kids, k => `<option value="${k.id}">${esc(k.name)}</option>`)}</select></label>
-    <button class="btn sun" type="submit">${t("add")}</button></form></details></section>
+    ${custom ? `<button class="btn small" data-act="editTask" data-id="${x.id}">${t("edit")}</button><button class="btn small" data-act="delTask" data-id="${x.id}">${t("del")}</button>` : `<button class="btn small ${off ? "" : "sun"}" data-act="toggleTask" data-id="${x.id}" aria-pressed="${!off}">${t(off ? "off" : "on")}</button>`}</div>`; }).join("")}
+   <details><summary>${t("newTask")}</summary>${taskForm()}</details></section>
   <section class="card"><h2>${t("rewards")}</h2>
    ${state.rewards.map(r => `<div class="row"><span>${r.icon || "🎁"}</span><div class="grow">${esc(taskName(r))} <span class="muted">· ★ ${r.cost}</span></div><button class="btn small" data-act="delReward" data-id="${r.id}">${t("del")}</button></div>`).join("")}
    <details><summary>${t("newReward")}</summary><form class="form" data-form="reward">
@@ -381,19 +404,18 @@ function modalHTML() {
   if (!m && ui.phase === "app" && ui.view === "kid" && state.kids.length) { const k = curKid(), l = levelInfo(k.xp).l; if (l > (k.seen || 1)) m = { type: "up", level: l }; }
   if (!m) return "";
   const err = ui.msg && !ui.msg.ok ? `<p class="note err" role="alert">${esc(ui.msg.text)}</p>` : "";
-  const pwOrGoogle = act => B.googleOnly(user)
-    ? `<button class="btn sun" data-act="${act}">${t("confirmGoogle")}</button>`
-    : `<form class="stack" data-form="${act}"><input name="password" type="password" required autocomplete="current-password" aria-label="${t("password")}" placeholder="${t("password")}" dir="ltr"><button class="btn sun" type="submit" ${ui.busy ? "disabled" : ""}>${t("confirm")}</button></form>`;
   let body = "";
   if (m.type === "gate") {
-    const wait = Math.ceil((ui.lockUntil - Date.now()) / 1000);
+    const wait = lock.left();
     body = `<h2>🔒 ${t("pinEnter")}</h2><form class="stack" data-form="gate">
       <input id="gate-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required autocomplete="off" class="pin" aria-label="${t("pinEnter")}" dir="ltr" ${wait > 0 ? "disabled" : ""}>
-      ${wait > 0 ? `<p class="note err">${t("pinLocked")(wait)}</p>` : err}
+      ${wait > 0 ? `<p class="note err" id="lock-left">${lockText(wait)}</p>` : err}
       <div class="two"><button class="btn sun" type="submit" ${wait > 0 ? "disabled" : ""}>${t("enter")}</button><button class="btn" type="button" data-act="close">${t("cancel")}</button></div></form>
       <button class="btn ghost small" data-act="pinForgot">${t("pinForgot")}</button>`;
   }
-  if (m.type === "pinForgot") body = `<h2>${t("pinForgot")}</h2><p>${t(B.googleOnly(user) ? "pinForgotGoogle" : "pinForgotSub")}</p>${err}${pwOrGoogle("reauthPin")}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
+  // Not a password field on purpose: browsers fill saved passwords into those, which would let a child through.
+  const typedPw = `<form class="stack" data-form="reauthPin" autocomplete="off"><input name="typed" type="text" class="secret" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" aria-label="${t("password")}" placeholder="${t("password")}" dir="ltr"><button class="btn sun" type="submit" ${ui.busy ? "disabled" : ""}>${t("confirm")}</button></form>`;
+  if (m.type === "pinForgot") body = `<h2>${t("pinForgot")}</h2><p>${t(B.googleOnly(user) ? "pinForgotGoogle" : "pinForgotSub")}</p>${err}${B.googleOnly(user) ? `<button class="btn sun" data-act="reauthPin">${t("confirmGoogle")}</button>` : typedPw}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
   if (m.type === "pinSet") body = `<h2>${t("pinSetTitle")}</h2>${pinForm("pinChange")}<button class="btn ghost" data-act="close">${t("cancel")}</button>`;
   if (m.type === "delAcc") body = user.demo
     ? `<h2>${t("deleteAcc")}</h2><p>${t("deleteDemoAsk")}</p><div class="two"><button class="btn danger" data-act="delDemo">${t("deleteForever")}</button><button class="btn sun" data-act="close">${t("cancel")}</button></div>`
@@ -406,6 +428,7 @@ function modalHTML() {
   if (m.type === "theme") body = themePanel();
   return `<div class="veil"><div class="dialog${m.type === "theme" ? " theme" : ""}" role="dialog" aria-modal="true">${body}</div></div>`;
 }
+const formKey = el => `${el.form.dataset.form}:${el.form.dataset.key || ""}.${el.name}`;
 function render() {
   deferred = false;
   document.documentElement.lang = state.lang; document.documentElement.dir = state.lang === "ar" ? "rtl" : "ltr";
@@ -422,10 +445,10 @@ function render() {
   else main = ui.view === "parent" ? parentView() : kidView();
   // Keep what the user has typed (and open <details>) when the page redraws.
   const kept = {}, open = new Set();
-  document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { kept[el.form.dataset.form + "." + el.name] = el.value; });
+  document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { kept[formKey(el)] = el.value; });
   document.querySelectorAll("#app details[open] summary").forEach(s => open.add(s.textContent));
   $("#app").innerHTML = (ui.phase === "boot" ? "" : header()) + main;
-  document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { const v = kept[el.form.dataset.form + "." + el.name]; if (v !== undefined) el.value = v; });
+  document.querySelectorAll("#app [data-form] [name]:not([type=radio])").forEach(el => { const v = kept[formKey(el)]; if (v !== undefined) el.value = v; });
   document.querySelectorAll("#app details summary").forEach(s => { if (open.has(s.textContent)) s.parentElement.open = true; });
   TH.apply(ui.phase === "app" && state.pinHash && state.kids.length && ui.view === "kid" ? curKid().theme : null);
   $("#modal").innerHTML = ui.phase === "app" ? modalHTML() : "";
@@ -455,7 +478,7 @@ const ACT = {
   install() { if (installEvt) { installEvt.prompt(); installEvt = null; } },
   pick(id) { ui.kid = id; ls.set(kidKey(), id); },
   gate() { ui.msg = null; ui.modal = { type: "gate" }; },
-  kids() { ui.view = "kid"; },
+  kids() { ui.view = "kid"; ui.edit = null; },
   close() { ui.modal = null; ui.msg = null; },
   pinForgot() {
     ui.msg = null;
@@ -482,6 +505,7 @@ const ACT = {
   delKid(id) { const k = kidById(id); if (k) ui.modal = { type: "delKid", id, name: k.name }; },
   delKidYes() { const id = ui.modal.id; ui.modal = null; state.kids = state.kids.filter(k => k.id !== id); state.log = state.log.filter(e => e.k !== id); state.redeem = state.redeem.filter(e => e.k !== id); state.custom = state.custom.filter(c => c.kid !== id); if (ui.kid === id) ui.kid = null; save(); },
   toggleTask(id) { state.hidden = state.hidden.includes(id) ? state.hidden.filter(x => x !== id) : state.hidden.concat(id); save(); },
+  editTask(id) { ui.edit = id || null; },
   delTask(id) { state.custom = state.custom.filter(c => c.id !== id); state.log = state.log.filter(e => !(e.t === id && e.s === "p")); save(); },
   delReward(id) { state.rewards = state.rewards.filter(r => r.id !== id); save(); },
   gameStart(id) { ui.game = G.newGame(id, curKid().age, state.lang); ui.gameRes = null; voice.question(); },
@@ -531,17 +555,21 @@ const FORM = {
     if (ui.msg && ui.msg.ok) render();
   },
   async pinSet(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); save(); toast(t("pinSaved")); },
-  async pinChange(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); ui.modal = null; ui.view = "parent"; ui.fails = 0; save(); toast(t("pinSaved")); },
+  async pinChange(f) { if (!checkPins(f)) return; ui.msg = null; state.pinHash = await hashPin(f.pin); ui.modal = null; ui.view = "parent"; lock.clear(); save(); toast(t("pinSaved")); },
   async gate(f) {
-    if (Date.now() < ui.lockUntil) return;
-    if (await hashPin(f.pin || "") === state.pinHash) { ui.modal = null; ui.msg = null; ui.fails = 0; ui.view = "parent"; window.scrollTo(0, 0); return; }
-    ui.fails++; ui.msg = { text: t("pinWrong") };
-    if (ui.fails >= 5) { ui.fails = 0; ui.lockUntil = Date.now() + 60000; setTimeout(render, 60500); }
+    if (lock.left() > 0) return;
+    if (await hashPin(f.pin || "") === state.pinHash) { ui.modal = null; ui.msg = null; lock.clear(); ui.view = "parent"; window.scrollTo(0, 0); return; }
+    lock.fail(); ui.msg = { text: t("pinWrong") };
   },
-  async reauthPin(f) { await busy(async () => { await B.reauth(f.password); ui.modal = { type: "pinSet" }; }); },
+  async reauthPin(f) { await busy(async () => { await B.reauth(f.typed); ui.modal = { type: "pinSet" }; }); },
   async delAccGo(f) { await deleteAll(f.password); },
   kid(f) { const age = Math.min(12, Math.max(3, parseInt(f.age, 10) || 3)), name = f.name.trim(); if (!name) return; const k = { id: uid(), name, age, avatar: f.avatar || AVATARS[0], xp: 0, stars: 0, seen: 1 }; state.kids.push(k); ui.kid = k.id; ls.set(kidKey(), k.id); save(); },
   task(f) { const title = f.title.trim(); if (!title) return; state.custom.push({ id: "u" + uid(), icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || 10, type: f.type, kid: f.kid }); save(); toast(t("saved")); },
+  taskEdit(f) {
+    const x = state.custom.find(c => c.id === f.id), title = f.title.trim(); if (!title) return;
+    ui.edit = null; if (!x) return;
+    Object.assign(x, { icon: f.icon, title, cat: f.cat, pts: parseInt(f.pts, 10) || x.pts, type: f.type, kid: f.kid }); save(); toast(t("saved"));
+  },
   reward(f) { const title = f.title.trim(), cost = Math.max(10, parseInt(f.cost, 10) || 100); if (!title) return; state.rewards.push({ id: "u" + uid(), icon: "🎁", title, cost }); state.rewards.sort((a, b) => a.cost - b.cost); save(); toast(t("saved")); }
 };
 document.addEventListener("click", e => {
